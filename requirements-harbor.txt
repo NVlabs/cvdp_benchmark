@@ -1,0 +1,3 @@
+# Optional CLI only. Install in an isolated environment, not the CVDP environment.
+# The runner defaults to: uvx --from harbor==0.1.44 harbor
+harbor==0.1.44

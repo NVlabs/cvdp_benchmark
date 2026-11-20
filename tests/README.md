@@ -7,6 +7,14 @@ python -m unittest discover -s tests -v
 
 The suite covers Git bundle handling, copilot prompt/writeback behavior,
 Pass@k reporting, timeout accounting, and generated Docker memory settings.
+Harbor tests cover conversion, verifier command execution, failed/repeated
+trial imports, selection, and composite reporting. Harbor CLI calls are mocked;
+the generated verifier runs only harmless synthetic commands in temporary files.
 It uses synthetic fixtures and mocked model/process calls; it does not call
 model APIs, launch containers, or read reference solutions. Compose
 configuration checks require the Docker Compose CLI and skip when unavailable.
+
+The separate, opt-in `tools/verify_harbor_live.py` smoke test launches real
+Harbor/Docker trials with synthetic fixtures and the no-op agent. See
+[README_HARBOR.md](../README_HARBOR.md#synthetic-live-smoke-test) for setup and
+the `--prepare-only` option. It is not part of unittest discovery.

@@ -351,6 +351,14 @@ Use a fresh output prefix when evaluating changed prompts. Existing model
 not generate new responses. No new model or simulator scores are implied by
 the offline regression tests for these changes.
 
+### Optional Harbor Integration
+
+The opt-in Harbor adapter supports a validated subset of standard
+noncommercial code tasks, preserves repeated attempts for Pass@k reporting,
+and keeps Harbor in a separate pinned environment. See the
+[Harbor guide](README_HARBOR.md) for supported tasks, dry runs, result import,
+resource mappings, and validation limits. This adapter does not change HF data.
+
 ## EDA License Network Setup
 
 ### Template Variable Substitution

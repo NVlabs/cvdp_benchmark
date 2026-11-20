@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 from src.config_manager import config
 from src.argparse_common import add_common_arguments, add_validation_checks, clean_filename
 from src.logging_util import setup_logging, cleanup_logging
+from src.adapters.harbor.runner import add_harbor_arguments, is_harbor_mode, validate_harbor_arguments, run_harbor
 
 # Load environment variables from .env file
 load_dotenv()
@@ -332,11 +333,18 @@ def benchmark_main():
     
     # Add common arguments shared with run_samples.py
     add_common_arguments(parser)
+    add_harbor_arguments(parser)
 
     args = parser.parse_args()
 
-    # Apply common validation checks
+    if is_harbor_mode(args):
+        validate_harbor_arguments(parser, args)
+        return args, clean_filename(args.filename), False
+    if args.harbor_dry_run:
+        parser.error("--harbor-dry-run requires --run-with-harbor")
+
     add_validation_checks(args)
+    filename = clean_filename(args.filename)
 
     # Apply subjective scoring flag from arguments or environment variable
     # TODO: Temporarily hardcoded to True - previously: args.enable_sbj_scoring or ENABLE_SUBJECTIVE_SCORING
@@ -344,15 +352,21 @@ def benchmark_main():
     if use_sbj_scoring:
         os.environ["ENABLE_SUBJECTIVE_SCORING"] = "true"
         print("LLM-based subjective scoring is enabled")
-
-    # Clean up filename
-    filename = clean_filename(args.filename)
     
     return args, filename, use_sbj_scoring
+
 
 if __name__ == "__main__":
 
     args, filename, use_sbj_scoring = benchmark_main()
+
+    if is_harbor_mode(args):
+        try:
+            run_harbor(args, filename)
+        except (ValueError, OSError, RuntimeError) as error:
+            print(f"Harbor error: {error}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
 
     # Handle dataset transformation if needed
     if args.force_agentic or args.force_copilot:

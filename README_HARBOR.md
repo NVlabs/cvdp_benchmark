@@ -1,0 +1,155 @@
+# Optional Harbor integration
+
+This adapter exports supported CVDP tasks, runs them through Harbor, and imports
+trial outcomes into CVDP reports. It does not modify the input JSONL or the
+Hugging Face dataset. The native runner remains the default.
+
+## Installation and scope
+
+The runner uses `uvx --from harbor==0.1.44 harbor` in an isolated environment.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
+Harbor requires Python 3.12 or later. Do not install Harbor into the existing
+CVDP Python environment: its dependency requirements differ. For an existing
+isolated installation, pass `--harbor-executable /path/to/harbor`; the runner
+checks that it reports version `0.1.44` before starting a job.
+
+The initial adapter supports standard noncommercial binary code tasks in
+categories **cid002, cid003, cid004, cid005, cid007, and cid016**, from agentic
+rows or copilot rows with explicit public context. All Harbor executions use
+an agent that edits the exported workspace. This differs from native copilot
+response generation and must be identified separately when comparing scores.
+
+Heavy repository/bundle contexts, comprehension scoring, commercial EDA tasks,
+and other categories are rejected before launch. The supported Compose subset
+uses one configured OSS image across services, explicit commands, literal
+environment values, and standard workspace mounts. Unsupported images,
+entrypoints, networking, custom mounts, build arguments, Dockerfile `RUN`
+instructions, and host-variable interpolation are rejected rather than ignored.
+Simple Dockerfiles using the configured OSS `FROM`, literal `ENV`, `WORKDIR`,
+and `COPY src/ /src/` or `/code/src/` are supported. The native harness workdir
+and HOME/cache settings are retained. Hidden harness files enter the workspace
+only when verification starts.
+
+## Export, run, and import
+
+Use a fresh output prefix for each operation. Existing task directories and
+report files are never replaced automatically.
+
+```bash
+# Export only; neither Harbor nor Docker is invoked.
+python run_benchmark.py -f tasks.jsonl --convert-to-harbor -p work_harbor_export
+
+# Inspect exported tasks and the exact job configuration without launching.
+python run_benchmark.py -f tasks.jsonl --run-with-harbor \
+  --harbor-agent claude-code --harbor-model anthropic/MODEL_NAME \
+  --harbor-dry-run -p work_harbor_preview
+
+# Execute three attempts per task; calculate Pass@2 from all three outcomes.
+python run_benchmark.py -f tasks.jsonl --run-with-harbor \
+  --harbor-agent claude-code --harbor-model anthropic/MODEL_NAME \
+  --harbor-n-attempts 3 --harbor-pass-k 2 --harbor-n-concurrent 2 \
+  -p work_harbor_run
+
+# Import a completed job without installing or invoking Harbor.
+python run_benchmark.py -f tasks.jsonl --harbor-report /path/to/job \
+  --harbor-pass-k 2 -p work_harbor_import
+```
+
+Supply provider credentials using the selected Harbor agent's documented
+configuration. Native CVDP model credential variables are not translated by
+this adapter. Replace `MODEL_NAME` with a model supported by that agent.
+
+Use `--id CVDP_ID`, `--harbor-task-name 'glob'`,
+`--harbor-exclude-task 'glob'`, or `--harbor-n-tasks N` to select tasks. Glob
+filters match exported task names (the `cvdp_agentic_` prefix is removed and
+names are lowercased). Selection happens before conversion and is written as
+an explicit list of task paths in `harbor_job.json`, preventing stale tasks
+from entering a run. A mixed input dataset can be used when the selection
+contains only supported tasks.
+
+`--harbor-output-dir DIR` selects a fresh export directory. The default is
+`<prefix>/harbor_tasks`. `--harbor-job-name NAME` sets a new job name;
+otherwise one is generated. Jobs use the local Docker backend and are saved
+under `<prefix>/harbor_jobs`. Native transformation, reference-patch, network,
+and queue-timeout options are not accepted in Harbor mode.
+
+`--harbor-agent-import-path MODULE:CLASS` selects a custom agent instead of a
+named agent. `--harbor-agent-kwarg KEY=VALUE` may be repeated with distinct keys;
+JSON values are decoded, and other values remain strings. `--agent` and
+`--model` are aliases for the Harbor agent/model options in Harbor mode.
+`--harbor-workspace-hint` appends public layout guidance; copilot output
+filenames may be included, but reference output contents are never exported.
+
+## Results and failures
+
+Single-attempt imports produce `raw_result.json`, `report.json`, and
+`report.txt`. Multiple attempts produce `sample_000/`, `sample_001/`, etc.,
+each with raw results and a standard report, plus `composite_report.json` and
+`composite_report.txt`. The corrected CVDP reporter calculates Pass@k from
+every observed attempt; `k` defaults to 1 and must not exceed the attempt count.
+
+`harbor_import.json` retains trial identities, source paths, original result
+metadata, rewards, diagnostics, and the assigned sample index. Per-task
+attempts are ordered by stable trial identity; sample indices do not imply
+that different tasks ran at the same time. Source hashes, selected task IDs,
+resource settings, and the requested Harbor version are recorded separately
+from dataset identity. Standalone imports do not infer the installed Harbor
+version from the adapter's pin.
+
+Present trials with missing/malformed rewards, nullable verifier fields,
+timeouts, or other trial exceptions remain explicit failed observations.
+Rewards must be finite numbers in `[0, 1]`; the default passing threshold is
+1.0 (`--harbor-reward-threshold` can select a value in `(0, 1]`). Unknown or
+conflicting task identities, duplicate trial identities, mixed agents/models, unequal attempt
+counts, and incomplete expected runs cause a clear import error. No attempts
+are silently discarded or invented. For a failed Harbor command, complete
+recoverable trial reports are written before the runner returns an error.
+
+For externally filtered jobs, use the same dataset and selection arguments
+when importing. A standalone import without filters validates the supplied
+dataset and reports only observed tasks; it cannot infer tasks that were never
+scheduled. Keep the original Harbor job directory for diagnosis or reimport.
+
+## Resource settings and validation limits
+
+`DOCKER_TIMEOUT_AGENT` maps to the task's agent timeout and `DOCKER_TIMEOUT`
+maps to its verifier timeout. The defaults are 600 seconds each.
+
+Harbor uses a shared container for the agent and verifier. If either native
+memory-limit variable is configured, it becomes the shared cap. If both are
+configured they must agree. Limits must be whole MiB and at least 6 MiB.
+Without a configured limit, this adapter explicitly uses Harbor 0.1.44's
+2048 MiB default, with one CPU and 10240 MiB storage. Harbor backend swap
+behavior and container user differ from the native runner; native swap-disable
+behavior is not promised by the adapter. Record these settings with results.
+
+Offline validation uses synthetic exports, local harmless verifier processes,
+mocked Harbor commands, and real CVDP report generation. Synthetic live
+Harbor 0.1.44/Docker checks exercise Verilog compilation, successful and failed
+verification, timeouts, resource settings, and reporting. These checks do not
+establish benchmark score parity or validate model-backed agent behavior.
+The versioned CLI and config fields were checked against the installed package
+and the upstream 0.1.44 source at
+[`5f28b28`](https://github.com/harbor-framework/harbor/tree/5f28b287628db8db2bcf0a2dbcdccbfcf74cd36c).
+
+## Synthetic live smoke test
+
+With Docker available and Harbor installed in a separate environment, run:
+
+```bash
+python tools/verify_harbor_live.py --output-dir /tmp/cvdp-harbor-smoke \
+  --harbor-executable /path/to/isolated/bin/harbor
+```
+
+This uses the standard `nvidia/cvdp-sim:v1.0.0` image and Harbor's `nop` agent,
+with no model requests or benchmark/reference data. Three synthetic tasks
+(pass, exit status 9, and verifier timeout) run twice each. Assertions check
+all six imported attempts, Pass@2, environment quoting/precedence, relative
+harness paths, attached compiler include paths, EDA Python package visibility,
+and the actual 512 MiB container memory cap. The timeout is deliberate; its
+failed observation must survive reporting. Harbor 0.1.44 internally retries
+verification once, independently of job-level retries, so a timeout trial can
+take more than the configured five seconds. Keep the fresh
+output directory for the run log, job/trial artifacts, reports, and
+`verification.json`. Add `--prepare-only` to export and check the configuration
+without installing Harbor or invoking Docker.
