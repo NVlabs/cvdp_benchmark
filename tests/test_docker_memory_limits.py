@@ -119,6 +119,46 @@ class ComposeOverrideTests(unittest.TestCase):
             path.write_text("services: {harness: {image: stub, mem_reservation: 0m}}\n")
             self.assertEqual(len(shlex.split(compose_file_args(str(path), "2g", HARNESS_LIMIT))), 4)
 
+    def test_memory_override_preserves_service_and_deploy_cpu_and_pid_limits(self):
+        docker = shutil.which("docker")
+        if docker is None:
+            self.skipTest("Docker CLI is unavailable; no daemon needed for config")
+        version = subprocess.run([docker, "compose", "version"], capture_output=True, text=True)
+        if version.returncode:
+            self.skipTest("Docker Compose plugin is unavailable")
+        constraints = (
+            ({"cpus": 0.5}, {"cpus": 0.5}),
+            ({"cpus": "${CVDP_TEST_CPUS:-0.5}"}, {"cpus": 0.5}),
+            ({"cpus": 0.5, "deploy": {"resources": {"limits": {"cpus": "0.5"}}}}, {"cpus": 0.5}),
+            ({"deploy": {"resources": {"limits": {"cpus": "0.5"}}}}, {"cpus": 0.5}),
+            ({"pids_limit": 32}, {"pids": 32}),
+            ({"pids_limit": -1}, {"pids": -1}),
+            ({"pids_limit": 32, "deploy": {"resources": {"limits": {"pids": 32}}}}, {"pids": 32}),
+            ({"deploy": {"resources": {"limits": {"pids": 32}}}}, {"pids": 32}),
+            ({"cpus": 0.5, "pids_limit": 32}, {"cpus": 0.5, "pids": 32}),
+        )
+        for constraint, expected in constraints:
+            with self.subTest(constraint=constraint), tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "compose.yml"
+                base = {"services": {"harness": {"image": "offline-placeholder", **constraint}}}
+                path.write_text(yaml.safe_dump(base))
+                original = path.read_bytes()
+                command = [docker, "compose", "-f", str(path), "-p", "memory-cpu-test"]
+                environment = {**os.environ, "CVDP_TEST_CPUS": "0.5"}
+                baseline = subprocess.run(command + ["config", "--format", "json"],
+                                          env=environment, capture_output=True, text=True)
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                arguments = shlex.split(compose_file_args(str(path), "128m", HARNESS_LIMIT))
+                merged = subprocess.run([docker, "compose", *arguments, "-p", "memory-cpu-test",
+                                         "config", "--format", "json"],
+                                        env=environment, capture_output=True, text=True)
+                self.assertEqual(merged.returncode, 0, merged.stderr)
+                service = json.loads(merged.stdout)["services"]["harness"]
+                for field, value in expected.items():
+                    self.assertEqual(float(service["deploy"]["resources"]["limits"][field]), value)
+                self.assertEqual(int(service["mem_limit"]), 128 * 1024 ** 2)
+                self.assertEqual(path.read_bytes(), original)
+
     def test_compose_merges_existing_deploy_constraints_without_conflict(self):
         docker = shutil.which("docker")
         if docker is None:

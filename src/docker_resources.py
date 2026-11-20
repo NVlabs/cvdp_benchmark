@@ -94,14 +94,22 @@ def compose_file_args(
                     "lower the reservation"
                 )
 
-    override = {"services": {
-        name: {
+    override = {"services": {}}
+    for name, service in services.items():
+        service = service or {}
+        existing_limits = (((service.get("deploy") or {}).get("resources") or {}).get("limits") or {})
+        limits = {"memory": str(limit)}
+        # Creating deploy limits also activates Compose's checks for the CPU
+        # and PID limits declared on the service. Keep those equivalent fields
+        # aligned without replacing an explicitly configured deploy value.
+        for service_field, deploy_field in (("cpus", "cpus"), ("pids_limit", "pids")):
+            if service.get(service_field) is not None and existing_limits.get(deploy_field) is None:
+                limits[deploy_field] = service[service_field]
+        override["services"][name] = {
             "mem_limit": limit,
             "memswap_limit": limit,
-            "deploy": {"resources": {"limits": {"memory": str(limit)}}},
+            "deploy": {"resources": {"limits": limits}},
         }
-        for name in services
-    }}
     override_path = path.with_name(f"{path.stem}.memory-limit.yml")
     temporary_path = None
     try:
