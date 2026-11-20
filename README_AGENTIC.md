@@ -308,6 +308,14 @@ the original evaluation run.
 - `--force-agentic-include-golden` - Expose golden patch file to agent
 - `--force-agentic-include-harness` - Expose harness files to agent
 
+When `--force-agentic` converts a non-agentic code-generation task, its prompt
+includes the declared `output.context` filenames, matching the filenames
+supplied by the normal non-agentic runner. Agents must create or update those exact paths,
+including file extensions. Only filenames are added; reference contents and
+hidden harness files remain excluded. Native and heavy agentic prompts do not
+gain hints from reference patch paths. The runner does not rename generated
+files to match the verifier.
+
 ## Running Multiple Samples for Pass@k Evaluation
 
 To evaluate your agent's reliability across multiple runs, use the run_samples.py script:

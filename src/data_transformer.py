@@ -5,6 +5,7 @@ import json
 import copy
 import difflib
 import os
+from .constants import CODE_COMPREHENSION_CATEGORIES
 
 
 class DataTransformer:
@@ -89,6 +90,33 @@ class DataTransformer:
             # Move prompt to the top level
             if 'prompt' in transformed['input']:
                 transformed['prompt'] = transformed['input']['prompt']
+
+                # CopilotProcessor names output.context keys in the model
+                # request. Preserve that same filename contract when an agent
+                # must write the files itself. Read only the declared keys:
+                # reference contents, native patch paths and hidden harness
+                # files must never supply instructions here.
+                output_paths = list(
+                    datapoint.get('output', {}).get('context', {})
+                )
+                categories = datapoint.get('categories') or []
+                category = categories[0] if categories else ''
+                is_comprehension = (
+                    isinstance(category, str) and category.startswith('cid')
+                    and category[3:].isdigit()
+                    and int(category[3:]) in CODE_COMPREHENSION_CATEGORIES
+                )
+                if output_paths and not is_comprehension:
+                    transformed['prompt'] += (
+                        "\n\nRequired output files (relative to /code):\n"
+                        + "\n".join(
+                            f"- {json.dumps(path, ensure_ascii=False)}"
+                            for path in output_paths
+                        )
+                        + "\nCreate or update these files at exactly these paths, "
+                        "including their file extensions. Implement their contents "
+                        "from the task and supplied context.\n"
+                    )
             
             # Handle output.response - add to context as a document
             # but also preserve the original output.response structure

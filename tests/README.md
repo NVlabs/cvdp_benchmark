@@ -6,6 +6,7 @@ python -m unittest discover -s tests -v
 ```
 
 The suite covers Git bundle handling, copilot prompt/writeback behavior,
+filename contracts for non-agentic tasks converted to agentic mode,
 Pass@k reporting, timeout accounting, early configuration validation, generated
 Docker memory settings, report provenance, and public heavy-workspace docs.
 Harbor tests cover conversion, verifier command execution, failed/repeated
