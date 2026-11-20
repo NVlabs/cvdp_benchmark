@@ -199,6 +199,17 @@ The `dir_monitor.py` module provides automatic monitoring of Docker workspace di
 
 **Note:** File compression is currently disabled by default in the codebase but can be enabled via the `compress_on_threshold` parameter.
 
+### Container Memory Limits
+
+Optional container memory limits are configured with
+`DOCKER_HARNESS_MEMORY_LIMIT` and `DOCKER_AGENT_MEMORY_LIMIT`. Both default to
+unset. The runner supplies a generated Compose override for normal and debug
+launches instead of passing unsupported memory flags to `docker compose run`.
+The override sets `mem_limit`, `memswap_limit`, and the matching deploy memory
+limit. Equal memory and memory-plus-swap limits disable swap. See
+[Docker Memory Limits](README_FULL.md#docker-memory-limits) for configuration
+and evaluation implications.
+
 ### Commercial EDA Tool Management
 
 The `commercial_eda.py` module provides automatic validation and infrastructure management for commercial EDA tools:

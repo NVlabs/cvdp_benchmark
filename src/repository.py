@@ -13,6 +13,7 @@ from src import git_utils
 import dotenv
 from src.dir_monitor import DirectorySizeMonitor
 from src.config_manager import config
+from src.docker_resources import compose_file_args
 from src.constants import (
     SCORING_CONFIG, 
     LLM_SUBJECTIVE_CATEGORIES,
@@ -347,7 +348,9 @@ class Repository:
             if kill:
                 subprocess.run(kill, shell = True)
 
-            return p.returncode, pid
+            # Killing through psutil does not populate Popen.returncode.
+            # Preserve a usable failure status for per-service accounting.
+            return 124, pid
 
         return p.returncode, pid
 
@@ -398,10 +401,14 @@ class Repository:
 
         harness_home = "/rundir" if "-w /rundir" in cmd else "/code/rundir"
         harness_env = f"-e HOME={harness_home} -e XDG_CACHE_HOME={harness_home}/.cache"
+        compose_args = compose_file_args(
+            docker, config.get("DOCKER_HARNESS_MEMORY_LIMIT"),
+            "DOCKER_HARNESS_MEMORY_LIMIT",
+        )
 
         # Create the docker command with project name
         # line_cmd = f"docker compose -f {docker} -p {project_name} run {cmd} {service}"
-        kill_cmd = f"docker compose -f {docker} -p {project_name} kill {service}"
+        kill_cmd = f"docker compose {compose_args} -p {project_name} kill {service}"
         
         # Save the command with absolute paths to a shell script
         # Get the directory where the docker-compose file is located
@@ -439,7 +446,7 @@ class Repository:
             script_file.write(f"# Function to clean up resources\n")
             script_file.write(f"cleanup() {{\n")
             script_file.write(f"  echo \"Cleaning up Docker resources...\"\n")
-            script_file.write(f"  docker compose -f {docker} -p {project_name} kill {service} 2>/dev/null || true\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} kill {service} 2>/dev/null || true\n")
             
             # Cleanup image
             script_file.write(f"  docker rmi {project_name}-{service} 2>/dev/null || true\n")
@@ -466,9 +473,9 @@ class Repository:
             script_file.write(f"GROUP_ID=$(id -g)\n\n")
             script_file.write(f"if [ \"$DEBUG_MODE\" = true ]; then\n")
             script_file.write(f"  echo \"DEBUG MODE: Starting container with bash entrypoint\"\n")
-            script_file.write(f"  docker compose -f {docker} -p {project_name} run --rm --user $USER_ID:$GROUP_ID {harness_env} --entrypoint bash {cmd} {service}\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID {harness_env} --entrypoint bash {cmd} {service}\n")
             script_file.write(f"else\n")
-            script_file.write(f"  docker compose -f {docker} -p {project_name} run --rm --user $USER_ID:$GROUP_ID {harness_env} {cmd} {service}\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID {harness_env} {cmd} {service}\n")
             script_file.write(f"fi\n")
             script_file.write(f"exit_code=$?\n\n")
             script_file.write(f"# Exit with the same code as the docker command\n")
@@ -728,6 +735,11 @@ class Repository:
             except Exception as e:
                 print(f"Warning: Failed to add network configuration to {docker_compose_path}: {str(e)}")
         
+        compose_args = compose_file_args(
+            docker_compose_path, config.get("DOCKER_AGENT_MEMORY_LIMIT"),
+            "DOCKER_AGENT_MEMORY_LIMIT",
+        )
+
         # Create the script path
         script_path = os.path.join(docker_dir, 'run_docker_agent.sh')
         
@@ -793,9 +805,9 @@ class Repository:
             script_file.write(f"GROUP_ID=$(id -g)\n\n")
             script_file.write(f"if [ \"$DEBUG_MODE\" = true ]; then\n")
             script_file.write(f"  echo \"DEBUG MODE: Starting container with bash entrypoint\"\n")
-            script_file.write(f"  docker compose -f {docker_compose_path} -p {project_name} run --rm --user $USER_ID:$GROUP_ID --entrypoint bash agent\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID --entrypoint bash agent\n")
             script_file.write(f"else\n")
-            script_file.write(f"  docker compose -f {docker_compose_path} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n")
             script_file.write(f"fi\n")
             script_file.write(f"exit_code=$?\n\n")
             script_file.write(f"# Exit with the same code as the docker command\n")
@@ -960,7 +972,7 @@ class Repository:
                 service_log = f'{logfile}{f"_{service}" if len(services) > 1 else ""}.txt'
                 opts   = self.docker_cmd(issue_path)
                 result = self.log_docker(docker, opts, service, service_log)
-                error += result['result']
+                error += int(result['result'] != 0)
                 results.append(result)
 
         else:

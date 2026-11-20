@@ -16,6 +16,7 @@ from .create_jsonl import create_jsonl
 import queue 
 from .model_helpers import ModelHelpers
 from .config_manager import config
+from .docker_resources import compose_file_args
 from .constants import CODE_COMPREHENSION_CATEGORIES, LLM_RETRY_COUNT_DEFAULT
 from dotenv import load_dotenv
 import shutil
@@ -1115,6 +1116,16 @@ class CopilotProcessor (DatasetProcessor):
             # Add additional instructions based on expected files
             if len(files) == 1:
                 prompt += f"Please provide your response as plain text without any JSON formatting. Your response will be saved directly to: {files[0]}.\n"
+                # When the expected output file is also one of the input files, the
+                # writeback below replaces it whole rather than merging into it.
+                # Say so, or a category whose guidance asks for a fragment -- cid14
+                # asks for the assertions only -- returns that fragment alone and
+                # the rest of the file, typically the design under test, is
+                # silently deleted. Scoped to the single-file case, which is where
+                # cid14 lives; the multi-file writeback has the same hazard and is
+                # deliberately left alone here.
+                if files[0] in context['input']['context']:
+                    prompt += f"{files[0]} is shown above and your response replaces all of it, so return the whole file, with everything you are not changing kept exactly as it is.\n"
             elif len(files) > 1:
                 prompt += f"Name the files as: {files}.\n"
             else:
@@ -1416,6 +1427,10 @@ class AgenticProcessor (DatasetProcessor):
 
     AGENT_DEFAULT_WORKSPACE_ROOTS = ("docs", "rtl", "verif")
     AGENT_GENERATED_ROOTS = ("rundir",)
+    AGENT_GENERATED_FILES = {
+        "docker-compose.memory-limit.yml",
+        "docker-compose-agent.memory-limit.yml",
+    }
     AGENT_INFRASTRUCTURE_FILES = {
         "prompt.json",
         "Dockerfile",
@@ -1531,6 +1546,8 @@ class AgenticProcessor (DatasetProcessor):
 
     def _is_agent_generated_path(self, path):
         normalized = self._normalize_agent_path(path)
+        if normalized in self.AGENT_GENERATED_FILES:
+            return True
         parts = [part for part in normalized.split("/") if part]
         return any(part in self.AGENT_GENERATED_DIRS for part in parts)
 
@@ -2309,6 +2326,11 @@ class AgenticProcessor (DatasetProcessor):
             except Exception as e:
                 print(f"Warning: Failed to add network configuration to {docker_compose_path}: {str(e)}")
         
+        compose_args = compose_file_args(
+            docker_compose_path, config.get("DOCKER_AGENT_MEMORY_LIMIT"),
+            "DOCKER_AGENT_MEMORY_LIMIT",
+        )
+
         # Create the script path
         script_path = os.path.join(docker_dir, 'run_docker_agent.sh')
         
@@ -2372,9 +2394,9 @@ class AgenticProcessor (DatasetProcessor):
             script_file.write(f"GROUP_ID=$(id -g)\n\n")
             script_file.write(f"if [ \"$DEBUG_MODE\" = true ]; then\n")
             script_file.write(f"  echo \"DEBUG MODE: Starting container with bash entrypoint\"\n")
-            script_file.write(f"  docker compose -f {docker_compose_path} -p {project_name} run --rm --user $USER_ID:$GROUP_ID --entrypoint bash agent\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID --entrypoint bash agent\n")
             script_file.write(f"else\n")
-            script_file.write(f"  docker compose -f {docker_compose_path} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n")
+            script_file.write(f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n")
             script_file.write(f"fi\n")
             script_file.write(f"exit_code=$?\n\n")
             script_file.write(f"# Exit with the same code as the docker command\n")

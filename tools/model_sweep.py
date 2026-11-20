@@ -271,7 +271,7 @@ def main() -> int:
         "-k", "--k-threshold",
         type=int,
         default=1,
-        help="Pass@k threshold (default: 1)",
+        help="k for the Pass@k metric, 1 <= k <= n-samples (default: 1)",
     )
     parser.add_argument(
         "-s", "--skip-existing",

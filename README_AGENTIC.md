@@ -303,7 +303,7 @@ python run_samples.py -f input.json -l -g your-agent-name -n 5 -k 1
 In addition to all the options available in `run_benchmark.py`, `run_samples.py` provides:
 
 - `-n, --n-samples <number>` - Number of samples to run (default: 5)
-- `-k, --k-threshold <number>` - Pass@k threshold (default: 1)
+- `-k, --k-threshold <number>` - Number of draws for Pass@k, with `1 <= k <= n` (default: 1)
 
 ### Usage Examples
 
@@ -327,7 +327,9 @@ python run_samples.py -f dataset.jsonl -l -g my-agent -n 5 -r
 - 🔄 Tests agent robustness with different random seeds
 - 📊 Comprehensive reliability statistics
 
-The pass@k metric: `Pass@k = 1 - (1 - c/n)^k` where `c` = successful samples, `n` = total samples, `k` = threshold.
+For binary problems, pass@k is the unbiased estimator `Pass@k = 1 - C(n - c, k) / C(n, k)` (Chen et al. 2021) where `c` = successful samples, `n` = total samples, `1 <= k <= n`; with `k = 1` it reduces to `c/n`. Score-based comprehension categories retain their mean score across samples.
+
+The reporter recalculates saved metrics when original samples are present, including when `-k` changes. Legacy cached reports without their original samples cannot be recalculated; use the full composite report. If some sample reports are missing, `n` is the number actually loaded and `k` must not exceed it.
 
 ## Evaluating Non-Agentic Datasets with Agentic Workflow
 

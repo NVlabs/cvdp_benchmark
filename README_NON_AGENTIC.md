@@ -81,7 +81,7 @@ python run_samples.py -f input.json -l -m model-name -n 5 -k 1
 In addition to all the options available in `run_benchmark.py`, `run_samples.py` provides:
 
 - `-n, --n-samples <number>` - Number of samples to run (default: 5)
-- `-k, --k-threshold <number>` - Pass@k threshold (default: 1)
+- `-k, --k-threshold <number>` - Number of draws for Pass@k, with `1 <= k <= n` (default: 1)
 
 ### Usage Examples
 
@@ -102,7 +102,9 @@ python run_samples.py -f dataset.jsonl -l -m gpt-4 -n 5 -r
 - 🔄 Accounts for non-deterministic LLM behavior
 - 📊 Detailed reliability statistics per problem
 
-The pass@k metric: `Pass@k = 1 - (1 - c/n)^k` where `c` = successful samples, `n` = total samples, `k` = threshold.
+For binary problems, pass@k is the unbiased estimator `Pass@k = 1 - C(n - c, k) / C(n, k)` (Chen et al. 2021) where `c` = successful samples, `n` = total samples, `1 <= k <= n`; with `k = 1` it reduces to `c/n`. Score-based comprehension categories retain their mean score across samples.
+
+The reporter recalculates saved metrics when original samples are present, including when `-k` changes. Legacy cached reports without their original samples cannot be recalculated; use the full composite report. If some sample reports are missing, `n` is the number actually loaded and `k` must not exceed it.
 
 ## Evaluating Agentic Datasets with Non-Agentic Workflow
 
@@ -292,4 +294,4 @@ cd work/cvdp_copilot_my_issue/harness/1/
 - 🔧 **Try Agentic Workflow**: [Docker-based agent evaluation](README_AGENTIC.md)
 - 🛠️ **Custom Models**: [Extend with your own models](examples/README.md)
 - ⚙️ **Advanced Config**: [See main README](README.md) for complete options
-- 📊 **Dataset Tools**: Analyze and manipulate datasets with `tools/` utilities 
+- 📊 **Dataset Tools**: Analyze and manipulate datasets with `tools/` utilities

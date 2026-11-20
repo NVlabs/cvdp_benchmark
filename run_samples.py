@@ -57,7 +57,7 @@ def combine_reports(sample_prefixes: List[str], output_prefix: str, n_samples: i
         sample_prefixes: List of prefix directories for each sample run
         output_prefix: Directory for the combined report
         n_samples: Total number of samples run
-        k_threshold: Number of passes required for pass@k metric
+        k_threshold: k for the pass@k metric (1 <= k <= n_samples); stored as metadata for run_reporter.py
     """
     # Create output directory if it doesn't exist
     os.makedirs(output_prefix, exist_ok=True)
@@ -361,7 +361,7 @@ if __name__ == "__main__":
     
     # Add our custom arguments for run_samples.py first
     parser.add_argument("-n", "--n-samples", type=int, default=5, help="Number of samples to run")
-    parser.add_argument("-k", "--k-threshold", type=int, help="Pass@k threshold (default: 1)", default=1)
+    parser.add_argument("-k", "--k-threshold", type=int, help="k for the Pass@k metric, 1 <= k <= n-samples (default: 1)", default=1)
     
     # Add common arguments shared with run_benchmark.py
     add_common_arguments(parser)
@@ -370,6 +370,12 @@ if __name__ == "__main__":
     
     # Apply common validation checks
     add_validation_checks(args)
+
+    # pass@k needs 1 <= k <= n: reject bad values before any (long) run starts
+    if args.n_samples < 1:
+        parser.error(f"-n/--n-samples must be >= 1 (got {args.n_samples})")
+    if args.k_threshold < 1 or args.k_threshold > args.n_samples:
+        parser.error(f"-k/--k-threshold must satisfy 1 <= k <= n-samples (got k={args.k_threshold}, n={args.n_samples})")
     
     # Clean up the filename
     args.filename = clean_filename(args.filename)

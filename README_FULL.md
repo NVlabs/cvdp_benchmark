@@ -311,12 +311,45 @@ python run_reporter.py work_composite/composite_report.json --save -o summary.tx
 ```
 
 ### Pass@k Metrics
-For multi-sample runs, pass@k measures the probability that a problem passes in at least k out of n samples:
+For multi-sample runs, each problem is scored with the unbiased pass@k estimator of Chen et al. (2021): the probability that
+at least one of `k` samples drawn without replacement from the `n` runs passed.
 
 ```
-Pass@k = 1 - (1 - c/n)^k
+Pass@k = 1 - C(n - c, k) / C(n, k)        (1 <= k <= n; equals 1 when n - c < k)
 ```
-Where `c` = successful samples, `n` = total samples, `k` = threshold
+Where `c` = successful samples, `n` = total samples, `C` = binomial coefficient. With `k = 1` this is simply `c/n`, the mean
+pass rate, so "Passed Problems" is the (fractional) sum of per-problem pass rates. Score-based comprehension categories use the
+mean score across samples instead. The naive form `1 - (1 - c/n)^k` (sampling with replacement) is not used because it
+under-estimates pass@k for `k >= 2`.
+
+The reporter recalculates saved metrics from the original samples, including
+when `-k` changes. `--save` records the effective sample count, `k`, and estimator.
+Legacy cached metrics without the original samples cannot be verified; use the
+full composite report to recalculate them. Missing sample reports reduce `n`,
+and `k` cannot exceed the number of available samples.
+
+### v1.2.0 Evaluation Compatibility
+
+The v1.2.0 runner changes do not modify the Hugging Face dataset. Record the
+runner version and Git commit separately from the dataset version and hash.
+
+- Copilot cid014 prompts now request the complete file when adding assertions
+  to an existing input file. Any copilot category with one overlapping input
+  and output filename receives an explicit whole-file replacement reminder.
+  These prompt changes can change scores; keep earlier results identified by
+  their original runner revision. Native Docker-agent prompts are unaffected.
+- Pass@k uses the unbiased estimator above. Pass@1 is unchanged by this
+  estimator correction; values for larger `k` can change.
+- A timed-out harness service reports exit status `124`. Other services retain
+  their individual results, and each failed service contributes one error.
+- Optional memory limits are applied to generated Docker Compose configuration.
+  Record configured limits with evaluation results because resource limits can
+  affect outcomes.
+
+Use a fresh output prefix when evaluating changed prompts. Existing model
+`raw_result.json` files can be reused by the runner; regenerating a report does
+not generate new responses. No new model or simulator scores are implied by
+the offline regression tests for these changes.
 
 ## EDA License Network Setup
 
@@ -442,6 +475,33 @@ docker build -t cvdp-cadence-verif:latest .
 ```
 
 See the [Cadence Docker example](examples/cadence_docker/README.md) for detailed setup instructions.
+
+## Docker Memory Limits
+
+Set separate limits for harness and agent containers in `.env` or the process
+environment. Both are unset by default, preserving existing resource settings:
+
+```bash
+# Example limits; choose values appropriate for your workload and host.
+DOCKER_HARNESS_MEMORY_LIMIT=12g
+DOCKER_AGENT_MEMORY_LIMIT=12g
+```
+
+Values accept positive byte counts or `b`, `k`/`kb`, `m`/`mb`, and `g`/`gb`
+suffixes (powers of 1024). With a limit enabled, existing memory reservations
+must be literal sizes no larger than that limit; interpolated reservation
+values are rejected with an explanatory error.
+
+The runner generates a separate Compose override with `mem_limit` and
+`memswap_limit` set to the same value, which disables swap for that container.
+It also sets the matching `deploy.resources.limits.memory` value. Limits apply
+to normal and debug launches, including heavy-agent workspaces. The input
+dataset and its embedded Compose configuration are not edited by this feature.
+
+Each limit is per container, not a shared budget across concurrent tasks.
+Containers that exceed their limit can be killed, so allow enough headroom for
+the configured concurrency and record limits when comparing runs. Docker must
+support memory-limit enforcement on the execution host.
 
 ## Docker Directory Size Monitoring
 

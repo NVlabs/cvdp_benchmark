@@ -16,6 +16,7 @@
 # limitations under the License. 
 
 import json
+import math
 import os
 import statistics
 from typing import Dict, List, Any, Optional, Union
@@ -23,6 +24,36 @@ from dataclasses import dataclass, field
 from collections import defaultdict
 from tabulate import tabulate
 from src.constants import BLEU_SCORING_CATEGORIES, is_score_based_category, get_scoring_mode, SCORING_MODE_SCORE
+
+PASS_AT_K_ESTIMATOR = "unbiased_without_replacement"
+
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """Unbiased pass@k estimator of Chen et al. (2021), "Evaluating Large Language Models Trained on Code".
+
+    pass@k = 1 - C(n - c, k) / C(n, k): the probability that at least one of k samples drawn
+    *without replacement* from the n observed samples passed. Requires 1 <= k <= n. When fewer
+    than k samples failed (n - c < k) every k-subset contains a pass, so the value is 1.0.
+
+    The naive plug-in form 1 - (1 - c/n)^k (drawing with replacement) coincides with this
+    only for k == 1 and systematically under-estimates pass@k for k >= 2.
+    """
+    if n <= 0:
+        return 0.0
+    validate_k_threshold(k, n)
+    c = int(round(c))
+    if n - c < k:
+        return 1.0
+    return 1.0 - math.comb(n - c, k) / math.comb(n, k)
+
+
+def validate_k_threshold(k: int, n: Optional[int] = None) -> None:
+    """Raise ValueError unless k is a positive integer no larger than the sample count n (when known)."""
+    if not isinstance(k, int) or isinstance(k, bool) or k < 1:
+        raise ValueError(f"pass@k requires k >= 1 (got k={k})")
+    if n is not None and k > n:
+        raise ValueError(f"pass@k requires k <= n_samples (got k={k}, n_samples={n})")
+
 
 def extract_category_number(category_id: str) -> int:
     """
@@ -248,8 +279,23 @@ class ResultParser:
                 
     def _parse_composite_results(self) -> None:
         """Parse composite results with pass@k metrics."""
-        # If pass@k was already calculated, use that
+        validate_k_threshold(self.k_threshold)
+        # Raw samples are authoritative: saved metrics may use the old estimator
+        # or a different k from the one requested now.
+        if self.raw_results.get('samples'):
+            self._calculate_pass_at_k_from_samples()
+            return
+
+        # A cache without samples can only be displayed at its recorded n and k
+        # when it identifies the corrected estimator. Never relabel stale scores.
         if 'pass_at_k' in self.raw_results:
+            validate_k_threshold(self.k_threshold, self.n_samples)
+            metrics = self.raw_results['pass_at_k'].get('metrics', {})
+            if (metrics.get('estimator') != PASS_AT_K_ESTIMATOR or
+                    metrics.get('n_samples') != self.n_samples or
+                    metrics.get('k_threshold') != self.k_threshold):
+                raise ValueError("Cannot verify or recalculate cached pass@k metrics without the original samples. "
+                                 "Use a composite report containing the original samples.")
             self._parse_existing_pass_at_k()
             return
             
@@ -272,10 +318,10 @@ class ResultParser:
                 for difficulty in ['easy', 'medium', 'hard']:
                     if difficulty in results:
                         stats = DifficultyStats(
-                            passed_tests=results[difficulty]['Passed Tests'],
-                            failed_tests=results[difficulty]['Failed Tests'],
-                            total_tests=results[difficulty]['Total Tests'],
-                            test_pass_percentage=results[difficulty]['Passed Tests (%)'],
+                            passed_tests=results[difficulty].get('Passed Tests', 0),
+                            failed_tests=results[difficulty].get('Failed Tests', 0),
+                            total_tests=results[difficulty].get('Total Tests', 0),
+                            test_pass_percentage=results[difficulty].get('Passed Tests (%)', 0.0),
                             passed_problems=results[difficulty]['Passed Problems'],
                             failed_problems=results[difficulty]['Failed Problems'],
                             total_problems=results[difficulty]['Total Problems'],
@@ -313,6 +359,13 @@ class ResultParser:
         elif self.n_samples != len(samples):
             print(f"Warning: n_samples in metadata ({self.n_samples}) doesn't match actual samples ({len(samples)}). Using actual count.")
             self.n_samples = len(samples)
+
+        # k must be a positive integer no larger than the number of samples
+        validate_k_threshold(self.k_threshold, self.n_samples)
+        # Persist the effective values so --save can be reloaded consistently.
+        metadata = self.raw_results.setdefault('metadata', {})
+        metadata['n_samples'] = self.n_samples
+        metadata['k_threshold'] = self.k_threshold
 
         # Get all unique problem IDs and their metadata from the reports
         problem_ids = {}  # Maps problem_id -> {category, difficulty}
@@ -663,11 +716,9 @@ class ResultParser:
                 # Update pass count for distribution tracking (use average score)
                 data["pass_count"] = avg_score * self.n_samples
             else:
-                # Traditional binary pass@k calculation for non-score-based categories
-                # pass@k = 1 - (1 - c/n)^k
-                # where c is the pass count, n is total samples, k is the threshold
-                pass_rate = data["pass_count"] / self.n_samples
-                pass_probability = 1.0 - ((1.0 - pass_rate) ** self.k_threshold)
+                # Binary pass@k for non-score-based categories: unbiased estimator
+                # pass@k = 1 - C(n-c, k) / C(n, k) (Chen et al. 2021), c = passing samples, n = samples
+                pass_probability = pass_at_k(self.n_samples, data["pass_count"], self.k_threshold)
             
             # Store probability for each problem
             data["pass_probability"] = pass_probability
@@ -770,8 +821,9 @@ class ResultParser:
                 
                 # Create stats structure with fractional counts
                 composite_categories[category][difficulty] = {
-                    "Passed Problems": round(counts["passed"], 2),  # Round to 2 decimal places for readability
-                    "Failed Problems": round(counts["failed"], 2),
+                    # Preserve precision in saved data; presentation handles rounding.
+                    "Passed Problems": counts["passed"],
+                    "Failed Problems": counts["failed"],
                     "Total Problems": counts["total"],
                     "Passed Problems (%)": avg_probability,  # This is now directly the average pass@k probability
                     "Pass@k Probability (%)": avg_probability
@@ -782,6 +834,7 @@ class ResultParser:
             "categories": composite_categories,
             "problems": problem_details,
             "metrics": {
+                "estimator": PASS_AT_K_ESTIMATOR,
                 "total_problems": total_problems,
                 "n_samples": self.n_samples,
                 "k_threshold": self.k_threshold,
@@ -812,7 +865,9 @@ class ResultParser:
         if self.is_composite:
             print(f"\n=== Composite Report ===")
             print(f"Number of samples: {self.n_samples}")
-            print(f"Pass@{self.k_threshold}, n={self.n_samples} threshold: A problem passes if it passes in at least {self.k_threshold} out of {self.n_samples} samples")
+            print(f"Pass@{self.k_threshold}, n={self.n_samples}: binary problems use the unbiased estimator 1 - C(n-c, k)/C(n, k) "
+                  f"(c = samples that passed); with k=1 this is the mean pass rate c/n. "
+                  f"Score-based categories retain their mean score. Reported 'Passed Problems' are the sum of these scores.")
             
         print("=======================\n")
     
@@ -1354,10 +1409,10 @@ class ResultParser:
             return
             
         print(f"\n=== Pass@{self.k_threshold} Distribution (n={self.n_samples}) ===")
-        print(f"Pass@{self.k_threshold} measures the probability of a problem passing in at least {self.k_threshold} of {self.n_samples} randomly-selected samples")
+        print(f"Pass@{self.k_threshold} estimates the probability that at least one of {self.k_threshold} samples drawn without replacement "
+              f"from the {self.n_samples} runs passed (1 - C(n-c, k)/C(n, k))")
         
         # Count how many problems pass in 0, 1, 2, ..., n samples
-        distribution = {}
         problems_by_pass_count = defaultdict(list)
         
         for problem_id, problem_data in problems.items():
@@ -1372,13 +1427,10 @@ class ResultParser:
                 # For binary categories, pass_count should be an integer
                 pass_count_key = int(round(pass_count))
             
-            # Count for distribution table
-            if pass_count_key not in distribution:
-                distribution[pass_count_key] = 0
-            distribution[pass_count_key] += 1
-            
-            # Group problems by pass count
-            problems_by_pass_count[pass_count_key].append({
+            # Keep score sums separate from integer pass counts: Python treats
+            # equal floats and ints (e.g. 1.0 and 1) as the same dictionary key.
+            group_key = (is_score_based, pass_count_key)
+            problems_by_pass_count[group_key].append({
                 'problem_id': problem_id,
                 'category': problem_data.get('category', ''),
                 'difficulty': problem_data.get('difficulty', ''),
@@ -1389,27 +1441,27 @@ class ResultParser:
         
         # Create table data for distribution summary
         table_data = []
-        for pass_count_key in sorted(distribution.keys()):
-            count = distribution[pass_count_key]
+        for group_key in sorted(problems_by_pass_count):
+            is_score_based, pass_count_key = group_key
+            problems_list = problems_by_pass_count[group_key]
+            count = len(problems_list)
             percentage = (count / len(problems)) * 100
             
             # For display, handle fractional pass counts appropriately
-            if isinstance(pass_count_key, float):
+            if is_score_based:
                 # Score-based category with fractional pass count
                 display_count = f"{pass_count_key:.1f}"
                 # For score-based, the "probability" is just the average score itself
-                probability_pct = pass_count_key / self.n_samples * 100
+                probability_pct = statistics.mean(p['pass_probability'] for p in problems_list) * 100
             else:
                 # Traditional binary category
                 display_count = str(pass_count_key)
-                # Calculate pass@k probability for this group
-                # pass@k = 1 - (1 - pass_count/n_samples)^k
-                pass_rate = pass_count_key / self.n_samples
-                probability = 1.0 - ((1.0 - pass_rate) ** self.k_threshold)
+                # Calculate pass@k probability for this group (unbiased estimator)
+                probability = pass_at_k(self.n_samples, pass_count_key, self.k_threshold)
                 probability_pct = probability * 100
             
             table_data.append([
-                f"{display_count}/{self.n_samples}",
+                f"{display_count}/{self.n_samples}" + (" (score)" if is_score_based else ""),
                 count,
                 f"{percentage:.2f}%",
                 f"{probability_pct:.2f}%"
@@ -1424,20 +1476,17 @@ class ResultParser:
         consolidated_table = []
         
         # Process each pass count group in ascending order (lowest to highest)
-        for i, pass_count_key in enumerate(sorted(problems_by_pass_count.keys())):
-            problems_list = problems_by_pass_count[pass_count_key]
-            
-            # Check if this group contains score-based problems
-            has_score_based = any(p.get('is_score_based', False) for p in problems_list)
+        for i, group_key in enumerate(sorted(problems_by_pass_count)):
+            has_score_based, pass_count_key = group_key
+            problems_list = problems_by_pass_count[group_key]
             
             if has_score_based:
                 # For score-based categories, use the average score as the probability
-                probability_pct = pass_count_key / self.n_samples * 100
+                probability_pct = statistics.mean(p['pass_probability'] for p in problems_list) * 100
                 display_count = f"{pass_count_key:.1f}"
             else:
-                # Traditional binary calculation
-                pass_rate = pass_count_key / self.n_samples
-                probability = 1.0 - ((1.0 - pass_rate) ** self.k_threshold)
+                # Traditional binary calculation (unbiased estimator)
+                probability = pass_at_k(self.n_samples, pass_count_key, self.k_threshold)
                 probability_pct = probability * 100
                 display_count = str(int(pass_count_key))
             
@@ -1456,7 +1505,7 @@ class ResultParser:
             # Add probability information
             if has_score_based:
                 consolidated_table.append([
-                    f"Avg Score: {pass_count_key/self.n_samples:.4f}",
+                    f"Avg Score: {probability_pct/100:.4f}",
                     f"Score-based Probability: {probability_pct:.2f}%"
                 ])
             else:
@@ -1953,7 +2002,7 @@ def main():
     
     parser = argparse.ArgumentParser(description='Parse and analyze benchmark results')
     parser.add_argument('json_file', help='Path to the JSON results file')
-    parser.add_argument('-k', type=int, help='Override the k threshold for pass@k metrics')
+    parser.add_argument('-k', type=int, help='Override k for the pass@k metric (1 <= k <= number of samples)')
     parser.add_argument('--save', action='store_true', help='Save calculated pass@k results back to the file')
     parser.add_argument('-o', '--output', help='Output file to save the text report (default: stdout)')
     args = parser.parse_args()
@@ -1963,10 +2012,19 @@ def main():
     
     # Override k threshold if specified
     if args.k is not None:
+        try:
+            validate_k_threshold(args.k)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
         result_parser.k_threshold = args.k
         print(f"Overriding k threshold to {args.k}")
     
-    result_parser.parse_results()
+    try:
+        result_parser.parse_results()
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
     
     # Redirect output to file if specified
     original_stdout = sys.stdout
