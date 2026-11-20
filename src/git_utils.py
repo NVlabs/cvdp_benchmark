@@ -18,12 +18,67 @@ import threading
 import tempfile
 import shutil
 import shlex
+import uuid
 from collections import defaultdict
 from typing import Dict, Optional, Tuple
 from .config_manager import config
 
 # Global locks for thread-safe repository operations
 _repo_locks: Dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+VOLUME_OWNER_LABEL = "org.cvdp.workspace-owner"
+
+
+def new_workspace_volume_name(datapoint_id: str) -> str:
+    """Keep concurrent runs and repeated samples in separate Docker volumes."""
+    return f"{datapoint_id}_workspace_{uuid.uuid4().hex}"
+
+
+def volume_has_owner(volume_name: str, owner: Optional[str]) -> bool:
+    """Fail closed if a volume is absent, inaccessible, or belongs to another run."""
+    if not owner:
+        return False
+    result = subprocess.run(
+        ["docker", "volume", "inspect", "--format",
+         '{{index .Labels "' + VOLUME_OWNER_LABEL + '"}}', volume_name],
+        capture_output=True, text=True,
+    )
+    return result.returncode == 0 and result.stdout.strip() == owner
+
+
+def create_owned_volume(volume_name: str, owner: str) -> None:
+    """Create an unused volume and verify ownership before writing any content."""
+    if not owner:
+        raise ValueError("Workspace volume owner must be nonempty")
+    existing = subprocess.run(
+        ["docker", "volume", "ls", "--format", "{{.Name}}"],
+        capture_output=True, text=True, check=True,
+    )
+    if volume_name in existing.stdout.splitlines():
+        raise RuntimeError(f"Refusing to reuse existing workspace volume: {volume_name}")
+    subprocess.run(
+        ["docker", "volume", "create", "--label",
+         f"{VOLUME_OWNER_LABEL}={owner}", volume_name],
+        capture_output=True, text=True, check=True,
+    )
+    # Docker create reuses existing names. Check the label in case another
+    # process claimed the name after our existence check.
+    if not volume_has_owner(volume_name, owner):
+        raise RuntimeError(f"Workspace volume ownership mismatch: {volume_name}")
+
+
+def cleanup_owned_volume(volume_name: str, owner: Optional[str]) -> bool:
+    """Delete only a volume carrying this run's ownership token."""
+    try:
+        if not volume_has_owner(volume_name, owner):
+            return False
+        result = subprocess.run(
+            ["docker", "volume", "rm", volume_name],
+            capture_output=True, text=True,
+        )
+        return result.returncode == 0
+    except OSError:
+        return False
 
 
 def get_repo_hash(repo_url: str) -> str:
@@ -174,6 +229,7 @@ class GitRepositoryManager:
             cache_dir: Base directory for storing git mirrors and logs
         """
         self.cache_dir = cache_dir
+        self.volume_owners: Dict[str, str] = {}
         self.mirrors_dir = os.path.join(cache_dir, "mirrors")
         self.logs_dir = os.path.join(cache_dir, "logs")
         
@@ -371,20 +427,13 @@ class GitRepositoryManager:
         Returns:
             True if successful, False otherwise
         """
+        owner = uuid.uuid4().hex
+        prepared = False
         try:
-            # Get shared mirror
             mirror_path = self.get_or_create_mirror(repo_url)
-            
-            # Create Docker volume
-            print(f"[INFO] Creating Docker volume: {volume_name}")
-            subprocess.run(
-                ["docker", "volume", "create", volume_name],
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            
+            create_owned_volume(volume_name, owner)
+            self.volume_owners[volume_name] = owner
+
             # Create temporary patch directory
             patch_dir = os.path.join(self.cache_dir, f"patches_{volume_name}")
             os.makedirs(patch_dir, exist_ok=True)
@@ -405,6 +454,7 @@ class GitRepositoryManager:
                     # This is needed because the agent runs with --user $USER_ID:$GROUP_ID
                     self._fix_volume_ownership(volume_name)
                     
+                    prepared = True
                     return True
                 else:
                     return False
@@ -417,26 +467,15 @@ class GitRepositoryManager:
                 except Exception:
                     pass
             
-        except subprocess.CalledProcessError as e:
+        except (subprocess.CalledProcessError, RuntimeError, OSError) as e:
             print(f"[ERROR] Failed to create volume {volume_name}: {e}")
-            if hasattr(e, 'stdout') and e.stdout:
-                print(f"[ERROR] stdout: {e.stdout}")
-            if hasattr(e, 'stderr') and e.stderr:
-                print(f"[ERROR] stderr: {e.stderr}")
-            
-            # Clean up failed volume
-            try:
-                subprocess.run(
-                    ["docker", "volume", "rm", "-f", volume_name],
-                    check=False,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
-                )
-            except Exception:
-                pass
-            
             return False
-    
+        finally:
+            if not prepared:
+                cleanup_owned_volume(volume_name, owner)
+                if self.volume_owners.get(volume_name) == owner:
+                    self.volume_owners.pop(volume_name, None)
+
     def _fix_volume_ownership(self, volume_name: str):
         """
         Fix ownership of files in the Docker volume to match the current user.
@@ -562,29 +601,9 @@ class GitRepositoryManager:
 
     
     def cleanup_volume(self, volume_name: str) -> bool:
-        """
-        Clean up a Docker volume.
-        
-        Args:
-            volume_name: Name of the volume to remove
-            
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            print(f"[INFO] Removing Docker volume: {volume_name}")
-            subprocess.run(
-                ["docker", "volume", "rm", "-f", volume_name],
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            return True
-        except subprocess.CalledProcessError as e:
-            print(f"[WARNING] Failed to remove volume {volume_name}: {e}")
-            return False
-    
+        """Remove a volume only if this manager created and still owns it."""
+        return cleanup_owned_volume(volume_name, self.volume_owners.get(volume_name))
+
     def volume_exists(self, volume_name: str) -> bool:
         """
         Check if a Docker volume exists.

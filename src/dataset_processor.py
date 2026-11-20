@@ -1982,20 +1982,14 @@ class AgenticProcessor (DatasetProcessor):
                 use_git_workspace = True
                 print(f"[INFO] Detected context-heavy datapoint: {data_id}")
                 
-                # For context heavy datapoints, determine the workspace volume name
-                # This should match the volume naming in create_repo
-                if is_context_heavy and (repo_url and commit_hash):
-                    workspace_volume = f"{data_id}_workspace"
-                    print(f"[INFO] Using workspace volume: {workspace_volume}")
-                else:
-                    # Try to get from existing repository if available
-                    for _, data in self.runs.items():
-                        if 'repo' in data and data['repo'] is not None:
-                            if hasattr(data['repo'], 'issue_path') and data['repo'].issue_path == issue_path:
-                                if hasattr(data['repo'], 'volume_name') and data['repo'].volume_name:
-                                    workspace_volume = data['repo'].volume_name
-                                    break
-        
+                for data in self.runs.values():
+                    repo = data.get('repo')
+                    if repo is not None and repo.issue_path == issue_path:
+                        workspace_volume = repo.volume_name
+                        break
+                if not workspace_volume:
+                    raise RuntimeError(f"No prepared git workspace for {data_id}")
+
         # Create docker-compose configuration for the agent
         agent_environment = self._get_agent_environment(agent)
         agent_mounts = self._get_agent_mounts(agent)
@@ -2117,7 +2111,7 @@ class AgenticProcessor (DatasetProcessor):
         # Create before snapshot volume for git workspace volumes (for change detection)
         before_volume = None
         if use_git_workspace and workspace_volume:
-            before_volume = self._create_before_snapshot_volume(workspace_volume, issue_path)
+            before_volume, before_owner = self._create_before_snapshot_volume(workspace_volume, issue_path)
         
         print(f"Running agent inside {issue_path}...")
         
@@ -2246,8 +2240,7 @@ class AgenticProcessor (DatasetProcessor):
                 finally:
                     # Clean up the before snapshot volume
                     try:
-                        subprocess.run(["docker", "volume", "rm", "-f", before_volume], 
-                                     check=False, capture_output=True)
+                        git_utils.cleanup_owned_volume(before_volume, before_owner)
                     except Exception as cleanup_e:
                         print(f"[WARNING] Failed to cleanup before volume {before_volume}: {cleanup_e}")
             
@@ -2791,15 +2784,17 @@ class AgenticProcessor (DatasetProcessor):
         This captures the state AFTER initial context patches are applied,
         which is the starting point for the agent.
         
-        Returns the name of the created before volume.
+        Returns the created volume's name and ownership token, or (None, None).
         """
-        # Generate a unique name for the before volume
-        before_volume = f"{workspace_volume}_before"
+        import uuid
+        before_owner = uuid.uuid4().hex
+        before_volume = f"{workspace_volume}_before_{before_owner}"
         
         try:
             # Create the before volume
-            create_vol_cmd = ["docker", "volume", "create", before_volume]
-            subprocess.run(create_vol_cmd, check=True, capture_output=True)
+            git_utils.create_owned_volume(before_volume, before_owner)
+            import atexit
+            atexit.register(git_utils.cleanup_owned_volume, before_volume, before_owner)
             
             # Copy current state from workspace volume to before volume
             snapshot_cmd = [
@@ -2815,17 +2810,12 @@ class AgenticProcessor (DatasetProcessor):
             ]
             
             subprocess.run(snapshot_cmd, check=True, capture_output=True, text=True)
-            return before_volume
+            return before_volume, before_owner
             
         except Exception as e:
             print(f"[WARNING] Failed to create before snapshot volume: {e}")
-            # Try to clean up the volume if it was created
-            try:
-                subprocess.run(["docker", "volume", "rm", "-f", before_volume], 
-                             check=False, capture_output=True)
-            except:
-                pass
-            return None
+            git_utils.cleanup_owned_volume(before_volume, before_owner)
+            return None, None
 
     def create_repo (self, id : str, model : OpenAI_Instance = None):
         """
@@ -2861,7 +2851,7 @@ class AgenticProcessor (DatasetProcessor):
 
             # Use GitRepositoryManager for consistent volume management
             git_manager = git_utils.get_git_manager(self.prefix)
-            volume_name = f"{id}_workspace"
+            volume_name = git_utils.new_workspace_volume_name(id)
             
             # Apply reference patches only for golden runs. Agent runs must
             # start from the unmodified context even when using a
@@ -2896,31 +2886,14 @@ class AgenticProcessor (DatasetProcessor):
                     "disabled for git-backed datapoints."
                 )
             else:
+                # Register as soon as preparation succeeds, including when later
+                # harness/script preparation raises an exception.
+                import atexit
+                atexit.register(git_manager.cleanup_volume, volume_name)
                 (_, repo) = self.create_repository(id, harness, name, issue, {})
                 repo.volume_name = volume_name
-                
-                # Register automatic cleanup for the volume
-                import atexit
-                def cleanup_volume():
-                    try:
-                        print(f"[INFO] Cleaning up workspace volume: {volume_name}")
-                        import subprocess
-                        subprocess.run(
-                            ["docker", "volume", "rm", "-f", volume_name],
-                            check=False,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE
-                        )
-                    except Exception as e:
-                        print(f"[WARNING] Failed to cleanup workspace volume {volume_name}: {e}")
-                
-                # Only register cleanup once per volume
-                cleanup_attr = f"_cleanup_volume_{id}_registered"
-                if not hasattr(atexit, cleanup_attr):
-                    atexit.register(cleanup_volume)
-                    setattr(atexit, cleanup_attr, True)
-                    print(f"[INFO] Registered automatic cleanup for volume: {volume_name}")
-                
+                repo.volume_owner = git_manager.volume_owners[volume_name]
+
                 # Create workspace volume script for context heavy datapoints
                 if 'agentic_heavy' in id:
                     # Create script in the same directory as other scripts (issue_path)

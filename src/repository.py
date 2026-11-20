@@ -526,7 +526,29 @@ class Repository:
         """
         import shlex
 
-        volume_name = self.volume_name or f"{self.id}_workspace"
+        volume_name = self.volume_name
+        volume_owner = getattr(self, "volume_owner", None)
+        if not volume_name or not volume_owner:
+            raise ValueError("Workspace scripts require a prepared, owned volume")
+        ownership_setup = (
+            f"VOLUME_NAME={shlex.quote(volume_name)}\n"
+            f"VOLUME_OWNER={shlex.quote(volume_owner)}\n"
+            "volume_owned() {\n"
+            "  [ \"$(docker volume inspect --format "
+            + shlex.quote('{{index .Labels "' + git_utils.VOLUME_OWNER_LABEL + '"}}')
+            + " \"$VOLUME_NAME\")\" = \"$VOLUME_OWNER\" ]\n"
+            "}\n"
+            "require_owner() {\n"
+            "  if ! volume_owned; then\n"
+            "    echo \"ERROR: Refusing foreign workspace volume: $VOLUME_NAME\" >&2\n"
+            "    exit 1\n"
+            "  fi\n"
+            "}\n"
+            "EXISTING_VOLUMES=$(docker volume ls --format '{{.Name}}')\n"
+            "volume_exists() {\n"
+            "  printf '%s\\n' \"$EXISTING_VOLUMES\" | grep -Fxq -- \"$VOLUME_NAME\"\n"
+            "}\n\n"
+        )
         
         # Create the create_workspace_volume.sh script
         create_script_path = os.path.join(docker_dir, 'create_workspace_volume.sh')
@@ -548,18 +570,22 @@ class Repository:
                 script_file.write(f"echo \"Commit: {commit_hash}\"\n")
             script_file.write("\n")
             
-            # Check if volume already exists
-            script_file.write("# Check if volume already exists\n")
-            script_file.write(f"if docker volume inspect {volume_name} &>/dev/null; then\n")
-            script_file.write(f"  echo \"Volume {volume_name} already exists. Removing it first...\"\n")
-            script_file.write(f"  docker volume rm -f {volume_name}\n")
-            script_file.write("fi\n\n")
-            
-            # Create the volume
-            script_file.write("# Create Docker volume\n")
-            script_file.write(f"echo \"Creating Docker volume: {volume_name}\"\n")
-            script_file.write(f"docker volume create {volume_name}\n\n")
-            
+            script_file.write(ownership_setup)
+            script_file.write('if volume_exists; then\n')
+            script_file.write('  require_owner\n')
+            script_file.write('  docker volume rm "$VOLUME_NAME"\n')
+            script_file.write('fi\n\n')
+            script_file.write('workspace_ready=false\n')
+            script_file.write('cleanup_workspace_failure() {\n')
+            script_file.write('  if [ "$workspace_ready" != true ] && volume_owned; then\n')
+            script_file.write('    docker volume rm "$VOLUME_NAME" >/dev/null || true\n')
+            script_file.write('  fi\n}\n')
+            script_file.write('trap cleanup_workspace_failure EXIT\n')
+            script_file.write(
+                f'docker volume create --label {git_utils.VOLUME_OWNER_LABEL}="$VOLUME_OWNER" "$VOLUME_NAME"\n'
+            )
+            script_file.write('require_owner\n\n')
+
             if repo_url and commit_hash:
                 # Find existing git cache mirror
                 # Compute the repo hash at generation time so the script points
@@ -597,6 +623,7 @@ class Repository:
                 script_file.write("PATCH_DIR=$(mktemp -d)\n")
                 script_file.write("cleanup() {\n")
                 script_file.write("  rm -rf \"$PATCH_DIR\"\n")
+                script_file.write("  cleanup_workspace_failure\n")
                 script_file.write("}\n")
                 script_file.write("trap cleanup EXIT\n\n")
                 
@@ -659,6 +686,7 @@ class Repository:
                 script_file.write("  ubuntu:22.04 \\\n")
                 script_file.write("  chown -R \"$USER_ID:$GROUP_ID\" /workspace\n\n")
             
+            script_file.write("workspace_ready=true\n")
             script_file.write("echo \"Workspace volume creation complete!\"\n")
             script_file.write(f"echo \"Volume {volume_name} is ready for use.\"\n")
             script_file.write("echo \"You can now run the agent and harness scripts.\"\n")
@@ -679,18 +707,13 @@ class Repository:
             script_file.write("echo \"Destroying workspace volume for context heavy datapoint...\"\n")
             script_file.write(f"echo \"Volume name: {volume_name}\"\n\n")
             
-            # Check if volume exists
-            script_file.write("# Check if volume exists\n")
-            script_file.write(f"if ! docker volume inspect {volume_name} &>/dev/null; then\n")
-            script_file.write(f"  echo \"Volume {volume_name} does not exist. Nothing to destroy.\"\n")
-            script_file.write("  exit 0\n")
-            script_file.write("fi\n\n")
-            
-            # Remove the volume
-            script_file.write("# Remove Docker volume\n")
-            script_file.write(f"echo \"Removing Docker volume: {volume_name}\"\n")
-            script_file.write(f"docker volume rm -f {volume_name}\n\n")
-            
+            script_file.write(ownership_setup)
+            script_file.write('if ! volume_exists; then\n')
+            script_file.write('  echo "Volume does not exist. Nothing to destroy."\n')
+            script_file.write('  exit 0\nfi\n')
+            script_file.write('require_owner\n')
+            script_file.write('docker volume rm "$VOLUME_NAME"\n\n')
+
             script_file.write("echo \"Workspace volume destruction complete!\"\n")
             script_file.write(f"echo \"Volume {volume_name} has been removed.\"\n")
         
@@ -1093,6 +1116,7 @@ class AgenticRepository(Repository):
 
         super().__init__(repo, id, context, harness, patches, debug, host, network_name=network_name, manage_network=manage_network, requires_eda_license=requires_eda_license)
         self.volume_name = None
+        self.volume_owner = None
 
     def prepare(self):
 
@@ -1150,18 +1174,8 @@ class AgenticRepository(Repository):
         Clean up resources used by this repository, including Docker volumes.
         """
         if self.volume_name:
-            try:
-                print(f"[INFO] Cleaning up workspace volume: {self.volume_name}")
-                import subprocess
-                subprocess.run(
-                    ["docker", "volume", "rm", "-f", self.volume_name],
-                    check=False,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
-                )
-            except Exception as e:
-                print(f"[WARNING] Failed to cleanup workspace volume {self.volume_name}: {e}")
-        
+            git_utils.cleanup_owned_volume(self.volume_name, self.volume_owner)
+
         # Call parent cleanup if it exists
         if hasattr(super(), 'clean_up'):
             super().clean_up()

@@ -512,6 +512,12 @@ root layout. A missing sibling `docs/` directory is allowed. Conflicting files
 with different contents, or symlinks in documentation paths, fail explicitly
 rather than overwrite files or redirect copying.
 
+Each preparation uses a unique workspace volume with a run ownership label.
+Agents and harnesses share that prepared volume. Automatic cleanup and the
+generated create/destroy scripts check its ownership before deleting it;
+volumes from other runs are left intact. Use the generated scripts to replay
+a workspace, since its name is no longer derived from the datapoint ID alone.
+
 ## Docker Memory Limits
 
 Set separate limits for harness and agent containers in `.env` or the process

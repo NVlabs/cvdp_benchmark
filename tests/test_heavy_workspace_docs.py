@@ -3,6 +3,7 @@
 
 """Synthetic checkout/copy regressions; Docker is replaced by a local test stub."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -21,7 +22,7 @@ from src.repository import Repository
 # Execute only the host-local checkout/copy portion of the production commands.
 # The stub never invokes Docker, changes ownership, or reads any real dataset.
 FAKE_DOCKER = r'''
-import os, pathlib, shutil, subprocess, sys, tempfile
+import json, os, pathlib, shutil, subprocess, sys, tempfile
 args = sys.argv[1:]
 state = pathlib.Path(os.environ["CVDP_TEST_DOCKER_ROOT"])
 volumes = state / "volumes"
@@ -31,10 +32,29 @@ if args[:3] == ["images", "-q", "patch_image"]:
 if args[:2] == ["image", "inspect"]:
     sys.exit(0)
 if args[0] == "volume":
+    labels_file = state / "volume-labels.json"
+    labels = json.loads(labels_file.read_text()) if labels_file.exists() else {}
+    if args[1] == "ls":
+        print("\n".join(sorted(path.name for path in volumes.iterdir())))
+        sys.exit(0)
     target = volumes / args[-1]
-    if args[1] == "inspect": sys.exit(0 if target.exists() else 1)
-    if args[1] == "create": target.mkdir(exist_ok=True); sys.exit(0)
-    if args[1] == "rm": shutil.rmtree(target, ignore_errors=True); sys.exit(0)
+    if args[1] == "inspect":
+        if not target.exists(): sys.exit(1)
+        if "--format" in args: print(labels.get(target.name, ""))
+        sys.exit(0)
+    if args[1] == "create":
+        if not target.exists():
+            target.mkdir()
+            if "--label" in args:
+                label = args[args.index("--label") + 1]
+                labels[target.name] = label.split("=", 1)[1]
+                labels_file.write_text(json.dumps(labels))
+        sys.exit(0)
+    if args[1] == "rm":
+        shutil.rmtree(target, ignore_errors=True)
+        labels.pop(target.name, None)
+        labels_file.write_text(json.dumps(labels))
+        sys.exit(0)
     raise AssertionError(args)
 assert args[0] == "run", args
 mounts = {}
@@ -189,9 +209,12 @@ class HeavyWorkspaceDocumentationTests(unittest.TestCase):
                     self.assertIn(source, message)
                     self.assertIn(commit, message)
                     self.assertIn("external/docs path conflicts", message)
+                    manager.create_volume_with_checkout.assert_called_once()
+                    volume_name = manager.create_volume_with_checkout.call_args.kwargs["volume_name"]
+                    self.assertRegex(volume_name, rf"^{datapoint}_workspace_[0-9a-f]{{32}}$")
                     manager.create_volume_with_checkout.assert_called_once_with(
                         repo_url=source, commit_hash=commit,
-                        volume_name=f"{datapoint}_workspace",
+                        volume_name=volume_name,
                         patches=synthetic_patch if golden else {}, root_dir="external",
                     )
                     processor.create_repository.assert_not_called()
@@ -258,6 +281,7 @@ class HeavyWorkspaceDocumentationTests(unittest.TestCase):
                     scripts.mkdir(parents=True)
                     repo = Repository.__new__(Repository)
                     repo.volume_name = volume
+                    repo.volume_owner = manager.volume_owners[volume]
                     repo.id = 1
                     repo.create_workspace_volume_script(str(scripts), str(source), initial, root_dir="external")
                     script = scripts / "create_workspace_volume.sh"
@@ -265,6 +289,36 @@ class HeavyWorkspaceDocumentationTests(unittest.TestCase):
                     completed = subprocess.run(["bash", str(script)], capture_output=True, text=True)
                     self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
                     self.assertEqual(contents(), expected)
+
+                    # A saved replay script must not write to or destroy a
+                    # replacement volume created by another run/user.
+                    labels_path = docker_state / "volume-labels.json"
+                    labels = json.loads(labels_path.read_text())
+                    labels[volume] = "different-owner"
+                    labels_path.write_text(json.dumps(labels))
+                    (files / "user-sentinel.txt").write_text("preserve foreign contents")
+                    before = contents()
+                    for filename in ("create_workspace_volume.sh", "destroy_workspace_volume.sh"):
+                        rejected = subprocess.run(["bash", str(scripts / filename)], capture_output=True, text=True)
+                        self.assertNotEqual(rejected.returncode, 0)
+                        self.assertIn("foreign workspace volume", rejected.stderr)
+                        self.assertEqual(contents(), before)
+                        self.assertEqual(json.loads(labels_path.read_text())[volume], "different-owner")
+
+                    # A replay that fails after creating its own volume must
+                    # remove that partial workspace without touching others.
+                    labels[volume] = repo.volume_owner
+                    labels_path.write_text(json.dumps(labels))
+                    foreign = docker_state / "volumes" / f"unrelated-{ordinal}"
+                    foreign.mkdir()
+                    (foreign / "sentinel.txt").write_text("unrelated user files")
+                    mirror = Path(manager.get_or_create_mirror(str(source)))
+                    mirror.rename(mirror.with_name(mirror.name + "-unavailable"))
+                    failed = subprocess.run(["bash", str(script)], capture_output=True, text=True)
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertIn("Expected git cache mirror not found", failed.stdout)
+                    self.assertFalse(files.exists())
+                    self.assertEqual((foreign / "sentinel.txt").read_text(), "unrelated user files")
 
 
 if __name__ == "__main__":
