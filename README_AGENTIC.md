@@ -206,7 +206,7 @@ export CVDP_AGENT_MOUNTS="$HOME/.my-agent/auth.json:/auth/auth.json:ro"
 python run_benchmark.py -f dataset.jsonl -l -g my-agent-image
 ```
 
-Agent-specific auth recipes should live with the agent example. For example, a Claude agent can document how to pass `ANTHROPIC_API_KEY`, while another agent can document its own token or host-login file layout without adding policy to the benchmark runner.
+See the [Claude Code adapter](examples/claude-code-agent/README.md) and [Codex adapter](examples/codex-agent/README.md) for adapter-specific build and authentication instructions using the runner's existing passthrough settings.
 
 For traditional directory-backed datapoints, the runner exposes and accepts changes under project workspace roots discovered from the generated harness directory. Benchmark infrastructure such as `prompt.json`, Dockerfiles, generated compose/scripts, `before/`, `src/`, and `rundir/` remains protected or ignored. Set `CVDP_AGENT_WORKSPACE_ROOTS` to a comma-separated list to override the discovered project roots for custom layouts.
 

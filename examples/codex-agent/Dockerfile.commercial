@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+ARG VERIF_EDA_IMAGE=cvdp-cadence-verif:latest
+FROM ${VERIF_EDA_IMAGE}
+
+ARG CODEX_VERSION=0.155.0
+
+# Keep the verification image's Cadence installation, tool paths, license
+# settings, and Python test environment. Add only the Codex dependencies.
+USER root
+RUN dnf install -y --allowerasing git curl ca-certificates && \
+    dnf clean all
+
+RUN python3.12 --version
+
+RUN curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - && \
+    dnf install -y nodejs && \
+    dnf clean all
+
+RUN npm install -g "@openai/codex@${CODEX_VERSION}" && \
+    codex --version
+
+RUN useradd -m -u 1001 -s /bin/bash codex && \
+    install -d -m 1777 /opt/cvdp-runtime && \
+    mkdir -p /code && chown codex:codex /code
+
+ENV HOME=/home/codex
+WORKDIR /app
+COPY agent.py .
+RUN chmod 755 agent.py
+
+USER codex
+WORKDIR /code
+ENTRYPOINT ["python3.12", "/app/agent.py"]

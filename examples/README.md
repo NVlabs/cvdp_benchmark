@@ -93,6 +93,10 @@ python run_samples.py -f dataset.jsonl -l -m custom-model -c factory.py -n 5
 
 ## Custom Agent Development
 
+Ready-to-use CLI adapters are available for [Claude Code](claude-code-agent/README.md)
+and [Codex](codex-agent/README.md), including authentication, OSS images, and
+commercial-tool setup.
+
 ### Quick Start Example
 
 **1. Copy the agent example and build:**
