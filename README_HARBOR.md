@@ -14,13 +14,14 @@ CVDP Python environment: its dependency requirements differ. For an existing
 isolated installation, pass `--harbor-executable /path/to/harbor`; the runner
 checks that it reports version `0.1.44` before starting a job.
 
-The initial adapter supports standard noncommercial binary code tasks in
+The adapter supports noncommercial binary code tasks in
 categories **cid002, cid003, cid004, cid005, cid007, and cid016**, from agentic
-rows or copilot rows with explicit public context. All Harbor executions use
+rows or copilot rows with explicit public context. Heavy agentic tasks with
+pinned local repository or Git bundle contexts are also supported. All Harbor executions use
 an agent that edits the exported workspace. This differs from native copilot
 response generation and must be identified separately when comparing scores.
 
-Heavy repository/bundle contexts, comprehension scoring, commercial EDA tasks,
+Remote repository contexts, comprehension scoring, commercial EDA tasks,
 and other categories are rejected before launch. The supported Compose subset
 uses one configured OSS image across services, explicit commands, literal
 environment values, and standard workspace mounts. Unsupported images,
@@ -41,6 +42,41 @@ writable `/code/src` alias. Affected exports record
 `hidden_source_read_only_mount_not_enforced` in `cvdp-manifest.json` and the
 verifier plan. Harnesses that depend on that distinction are not equivalent.
 
+## Heavy repository tasks
+
+Heavy export requires Git and an existing local repository or `.bundle`, pinned
+by a full commit ID. Bare task references resolve through
+`CVDP_HEAVY_REPOS_PATH`, as in native runs. Remote URLs, submodules/gitlinks,
+external-network declarations, and custom image builds remain unsupported.
+Repository preparation uses isolated Git configuration and does not change the
+source checkout or bundle. The exporter never reads dataset reference patch
+fields or adds their contents to the task image.
+
+The native layout rule is preserved: a resolved reference containing `cvdp_`
+or `cvdp-`, without `_ext_`, exposes the wrapper's `external/` contents plus
+sibling `docs/`. Other references expose the full repository root. Wrapper
+metadata and other sibling files are omitted. Full-root exports retain a usable
+Git HEAD, index, and depth-one object graph; remotes, FETCH_HEAD, hooks, host
+configuration, and unrelated history are omitted. Git metadata is therefore
+usable but not byte-identical to native metadata. Public worktree symlinks must
+resolve inside the exported workspace; sibling docs must contain no symlinks.
+Unsafe links and conflicting docs are rejected.
+
+The public heavy workspace is `/code`, including any project-owned `src/`.
+Hidden verifier files appear at `/src` and initial scratch files at `/rundir`
+only when verification starts. Commands and public paths keep these native
+absolute paths; the verifier runs in `/rundir`, with HOME and cache there.
+Scratch is shared between services and reset to its initial state before a
+new verification invocation. An overlapping verifier invocation fails closed
+without resetting active scratch or allowing a late success to overwrite its
+failure reward. This does not make Harbor's timeout budgets identical to native
+per-service budgets.
+
+Task manifests and export/run report metadata record the source location,
+bundle hash when applicable, requested commit, tree, and selected workspace
+layout. Completed jobs can be imported without the original repository or
+bundle being available.
+
 ## Export, run, and import
 
 Use a fresh output prefix for each operation. Existing task directories and
@@ -49,6 +85,10 @@ report files are never replaced automatically.
 ```bash
 # Export only; neither Harbor nor Docker is invoked.
 python run_benchmark.py -f tasks.jsonl --convert-to-harbor -p work_harbor_export
+
+# Export local heavy tasks; Git is required, Harbor and Docker are not.
+CVDP_HEAVY_REPOS_PATH=/path/to/local/repos \
+  python run_benchmark.py -f heavy_tasks.jsonl --convert-to-harbor -p work_heavy_export
 
 # Inspect exported tasks and the exact job configuration without launching.
 python run_benchmark.py -f tasks.jsonl --run-with-harbor \
@@ -179,6 +219,21 @@ tasks. Custom builds, unsupported images, and known timeout/quota cases were
 excluded. These results establish sampled grading parity, not equivalence for
 other tasks or execution limits. Synthetic controls still demonstrate score
 differences for container isolation and read-only hidden-source aliases.
+
+Heavy support was checked through the production CLI on two local OSS tasks:
+one full-root repository with Git metadata, and one wrapper with public docs
+and multiple verifier services. Both goldens passed and both unchanged
+candidates failed on each backend. All four paired task/mode comparisons and
+six paired service outcomes matched. Independent audits verified unpatched
+exports, public candidate bytes/types/executable bits, Git HEAD/index, hidden
+harness contents, and initial scratch. Production imports and reporting controls
+also matched. This is a two-task grading sample, not validation of every heavy
+harness or model-generated solution.
+
+Live synthetic heavy checks cover pass, explicit failure, and an overlapping
+timeout retry. A delayed successful verifier cannot overwrite the retry's zero
+reward. These checks also verify that container-created rewards and command
+summaries are readable by the host-side Harbor importer.
 
 The versioned CLI and config fields were checked against the installed package
 and the upstream 0.1.44 source at

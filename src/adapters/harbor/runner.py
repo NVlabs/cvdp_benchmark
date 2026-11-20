@@ -255,7 +255,7 @@ def run_harbor(args, filename):
     prefix = Path(args.prefix).absolute()
     fresh_directory(prefix)
     selected = select_task_ids(filename, args)
-    provenance = {"adapter_version": 1, "harbor_version": HARBOR_VERSION,
+    provenance = {"adapter_version": 2, "harbor_version": HARBOR_VERSION,
                   "dataset_sha256": hashlib.sha256(Path(filename).read_bytes()).hexdigest(),
                   "selected_ids": selected, "reward_threshold": args.harbor_reward_threshold}
     if args.harbor_report:
@@ -276,6 +276,10 @@ def run_harbor(args, filename):
                                  workspace_hint=args.harbor_workspace_hint, task_ids=set(selected))
     configure_tasks(conversion.task_dirs, settings)
     provenance["resources"] = settings
+    provenance["task_manifests"] = [
+        json.loads((directory / "cvdp-manifest.json").read_text(encoding="utf-8"))
+        for directory in conversion.task_dirs
+    ]
     write_json(output_dir / "cvdp-export.json", provenance)
     print(f"Converted {conversion.count} Harbor tasks into {output_dir}")
     if args.convert_to_harbor:
