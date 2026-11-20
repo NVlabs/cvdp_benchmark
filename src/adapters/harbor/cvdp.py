@@ -282,16 +282,30 @@ def _dockerfile(harness: dict) -> tuple[str, dict[str, str]]:
     return image, environment
 
 
-def _validate_volumes(volumes: Any) -> None:
+def _validate_volumes(volumes: Any) -> list[dict]:
     if volumes is None:
-        return
+        return []
     if not isinstance(volumes, list):
         raise ValueError("Compose volumes must be a list")
-    standard = {f"./{root}:/code/{root}" for root in (*STANDARD_DIRS, "src")}
-    standard |= {"./src:/src", "./rundir:/rundir"}
+    standard = {(f"./{root}", f"/code/{root}") for root in (*STANDARD_DIRS, "src")}
+    standard |= {("./src", "/src"), ("./rundir", "/rundir")}
+    mounts = []
     for volume in volumes:
-        if not isinstance(volume, str) or volume.removesuffix(":rw") not in standard:
+        fields = volume.split(":") if isinstance(volume, str) else []
+        if len(fields) not in (2, 3):
             raise ValueError(f"Unsupported Compose volume mapping: {volume!r}")
+        source, target = (value.rstrip("/") for value in fields[:2])
+        mode = fields[2] if len(fields) == 3 else "rw"
+        if (source, target) not in standard or mode not in ("ro", "rw"):
+            raise ValueError(f"Unsupported Compose volume mapping: {volume!r}")
+        # Native removes /code mounts and supplies its own writable mounts.
+        # The /src read-only alias survives there, but Harbor supplies one
+        # hidden source tree. Record that limitation rather than implying that
+        # chmod would reproduce two aliases with different mount permissions.
+        if mode == "ro" and target == "/rundir":
+            raise ValueError("Read-only /rundir mounts are unsupported")
+        mounts.append({"source": source, "target": target, "read_only": mode == "ro"})
+    return mounts
 
 
 def extract_verifier_plan(harness: dict) -> dict:
@@ -304,9 +318,13 @@ def extract_verifier_plan(harness: dict) -> dict:
     plan = []
     selected_image = None
     allowed = {"image", "build", "command", "env_file", "environment", "working_dir", "volumes"}
-    for name, service in services.items():
+    for name in services:
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
             raise ValueError("Invalid Compose service name")
+    limitations = {"shared_container_between_services"}
+    # Repository.restore_files writes Compose with yaml.dump's sorted keys.
+    for name in sorted(services):
+        service = services[name]
         if not isinstance(service, dict) or set(service) - allowed:
             raise ValueError(f"Service {name}: unsupported Compose fields {sorted(set(service or {}) - allowed)}")
         environment = {}
@@ -322,9 +340,14 @@ def extract_verifier_plan(harness: dict) -> dict:
         if selected_image is not None and selected_image != image:
             raise ValueError("All verifier services must use the same OSS image")
         selected_image = image
-        if service.get("working_dir", "/code/rundir") not in ("/code/rundir",):
-            raise ValueError("Only native /code/rundir working_dir is supported")
-        _validate_volumes(service.get("volumes"))
+        workdir = service.get("working_dir", "/code/rundir")
+        if not isinstance(workdir, str) or not workdir.startswith("/") or "\x00" in workdir:
+            raise ValueError("Only literal absolute Compose working_dir is supported")
+        _compose_literal(workdir)
+        # Native docker compose run -w /code/rundir overrides this declaration.
+        mounts = _validate_volumes(service.get("volumes"))
+        if any(mount["target"] == "/src" and mount["read_only"] for mount in mounts):
+            limitations.add("hidden_source_read_only_mount_not_enforced")
         env_files = service.get("env_file", [])
         if isinstance(env_files, str):
             env_files = [env_files]
@@ -350,8 +373,10 @@ def extract_verifier_plan(harness: dict) -> dict:
         if not argv or not argv[0] or any("\x00" in item for item in argv):
             raise ValueError(f"Service {name}: command must not be empty")
         plan.append({"name": name, "argv": [remap_harness_paths(item) for item in argv],
-                     "environment": environment, "workdir": f"{CODE_ROOT}/rundir"})
-    return {"version": 1, "image": selected_image, "services": plan}
+                     "environment": environment, "workdir": f"{CODE_ROOT}/rundir",
+                     "source_mounts": mounts})
+    return {"version": 1, "image": selected_image, "services": plan,
+            "execution_limitations": sorted(limitations)}
 
 
 def _prepare_task(row: dict, split: str, workspace_hint: bool) -> dict:
@@ -410,7 +435,10 @@ def _write_task(prepared: dict, output_dir: Path, split: str, source: dict) -> P
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(remap_harness_paths(content), encoding="utf-8")
     (tests_dir / PLAN_NAME).write_text(json.dumps(prepared["plan"], indent=2) + "\n", encoding="utf-8")
-    (task_dir / "cvdp-manifest.json").write_text(json.dumps({"schema_version": 1, **metadata, **source}, indent=2) + "\n", encoding="utf-8")
+    (task_dir / "cvdp-manifest.json").write_text(json.dumps({
+        "schema_version": 1, **metadata, **source,
+        "execution_limitations": prepared["plan"]["execution_limitations"],
+    }, indent=2) + "\n", encoding="utf-8")
     return task_dir
 
 

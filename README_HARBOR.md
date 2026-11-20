@@ -31,6 +31,16 @@ and `COPY src/ /src/` or `/code/src/` are supported. The native harness workdir
 and HOME/cache settings are retained. Hidden harness files enter the workspace
 only when verification starts.
 
+Standard mount paths may include trailing slashes and explicit `:rw` or `:ro`
+modes; read-only `/rundir` mounts remain unsupported. Services run in the native
+runner's alphabetical service-name order;
+literal absolute Compose workdir declarations are overridden by `/code/rundir`,
+as they are in native runs. Harbor maps both hidden source aliases to one
+directory and does not enforce the native `/src:ro` mount separately from the
+writable `/code/src` alias. Affected exports record
+`hidden_source_read_only_mount_not_enforced` in `cvdp-manifest.json` and the
+verifier plan. Harnesses that depend on that distinction are not equivalent.
+
 ## Export, run, and import
 
 Use a fresh output prefix for each operation. Existing task directories and
@@ -129,14 +139,26 @@ maps to its verifier timeout. The defaults are 600 seconds each. Harbor applies
 the verifier budget to the entire trial's verification; the native runner grants
 the harness budget separately to each Compose service. Equal numeric values
 therefore do not imply equal budgets for tasks with multiple services.
+Harbor 0.1.44 retries a timed-out verifier once in the same trial workspace,
+independently of the adapter's zero job retries. A timeout can therefore invoke
+the verifier twice and consume more than one configured verifier budget.
 
 Harbor uses a shared container for the agent and verifier. If either native
 memory-limit variable is configured, it becomes the shared cap. If both are
 configured they must agree. Limits must be whole MiB and at least 6 MiB.
 Without a configured limit, this adapter explicitly uses Harbor 0.1.44's
-2048 MiB default, with one CPU and 10240 MiB storage. Harbor backend swap
+2048 MiB default, with one CPU. The task declares 10240 MiB storage, but Harbor
+0.1.44's Docker backend does not enforce it or the native directory-size quota.
+Harbor backend swap
 behavior and container user differ from the native runner; native swap-disable
 behavior is not promised by the adapter. Record these settings with results.
+
+Verifier services also share that container, including `/tmp` and processes;
+native services use fresh containers while sharing the mounted workspace.
+Harnesses that depend on container isolation can therefore receive different
+scores. Exports record `shared_container_between_services` as an execution
+limitation. Equal scores on a sample do not establish equivalence for other
+harnesses or for runs that reach different time, memory, or storage limits.
 
 Offline validation uses synthetic exports, local harmless verifier processes,
 mocked Harbor commands, and real CVDP report generation. Synthetic live
@@ -146,6 +168,18 @@ live check with Claude Code 2.1.268 and `claude-fable-5-1` verified agent-create
 RTL, hidden-test execution, repeated-trial reporting, and standalone reimport.
 These synthetic checks do not establish benchmark score parity or compatibility
 with every Harbor agent/model.
+
+A separate replay check covered 28 tasks across all six supported
+categories and both agentic and copilot formats. Identical golden and unchanged
+candidates produced matching scores in all 56 paired comparisons (112 total
+task executions): goldens passed 28/28 and unchanged candidates passed 0/28 on
+each backend. Pre-grading file hashes and all 70 paired service pass/fail
+outcomes matched. This deterministic sample covered supported noncommercial
+tasks. Custom builds, unsupported images, and known timeout/quota cases were
+excluded. These results establish sampled grading parity, not equivalence for
+other tasks or execution limits. Synthetic controls still demonstrate score
+differences for container isolation and read-only hidden-source aliases.
+
 The versioned CLI and config fields were checked against the installed package
 and the upstream 0.1.44 source at
 [`5f28b28`](https://github.com/harbor-framework/harbor/tree/5f28b287628db8db2bcf0a2dbcdccbfcf74cd36c).

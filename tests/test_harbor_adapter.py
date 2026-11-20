@@ -125,6 +125,35 @@ class HarborAdapterTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(reward, 1, result.stdout + result.stderr)
 
+    def test_standard_mount_variants_and_native_workdir_override(self):
+        row = self.command_row(["true"])
+        compose = yaml.safe_load(row["harness"]["docker-compose.yml"])
+        compose["services"]["test"].update(
+            working_dir="/different/absolute/path/",
+            volumes=["./src/:/src/:ro", "./rtl/:/code/rtl/:rw"],
+        )
+        row["harness"]["docker-compose.yml"] = yaml.safe_dump(compose)
+        task = self.convert([row]).task_dirs[0]
+        plan = json.loads((task / "tests" / PLAN_NAME).read_text())
+        self.assertEqual(plan["services"][0]["workdir"], "/sandbox/workspace/code/rundir")
+        self.assertEqual(plan["services"][0]["source_mounts"][0],
+                         {"source": "./src", "target": "/src", "read_only": True})
+        metadata = json.loads((task / "cvdp-manifest.json").read_text())
+        self.assertIn("hidden_source_read_only_mount_not_enforced", metadata["execution_limitations"])
+
+    def test_service_order_matches_native_sorted_compose(self):
+        row = fixture()
+        row["harness"]["docker-compose.yml"] = yaml.safe_dump({"services": {
+            "z_write": {"image": "__OSS_SIM_IMAGE__", "command": ["sh", "-c", "touch marker"]},
+            "a_require": {"image": "__OSS_SIM_IMAGE__", "command": ["test", "-f", "marker"]},
+        }}, sort_keys=False)
+        _, reward, logs = self.verify(row)
+        self.assertEqual(reward, 0)
+        commands = [json.loads(line) for line in (logs / "commands.jsonl").read_text().splitlines()]
+        self.assertEqual([command["service"] for command in commands], ["a_require", "z_write"])
+        self.assertNotEqual(commands[0]["returncode"], 0)
+        self.assertEqual(commands[1]["returncode"], 0)
+
     def test_attached_include_paths_map_to_workspace_and_relative_paths_stay_relative(self):
         row = self.command_row([sys.executable, "../src/check.py", "-I/code/rtl",
                                 "-y/code/rtl", "-I../rtl", "+incdir+/code/rtl"])
@@ -198,7 +227,11 @@ class HarborAdapterTest(unittest.TestCase):
             row = fixture()
             row["context"] = context
             variants.append(row)
-        for fields in ({"privileged": True}, {"image": "unrelated:image", "build": None}, {"volumes": ["/tmp:/host"]}, {"entrypoint": "sh"}, {"working_dir": "/different"}):
+        for fields in ({"privileged": True}, {"image": "unrelated:image", "build": None},
+                       {"volumes": ["/tmp:/host"]}, {"volumes": ["src:/src"]},
+                       {"volumes": ["./src:/src:ro,z"]}, {"volumes": ["./rundir:/rundir:ro"]},
+                       {"entrypoint": "sh"}, {"working_dir": "relative"},
+                       {"working_dir": "/${HOST_DIR}"}, {"working_dir": None}):
             row = fixture()
             compose = yaml.safe_load(row["harness"]["docker-compose.yml"])
             compose["services"]["test"].update(fields)
