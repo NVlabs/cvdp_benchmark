@@ -1,8 +1,9 @@
-# Optional Harbor integration
+# Experimental Harbor integration
 
 This adapter exports supported CVDP tasks, runs them through Harbor, and imports
 trial outcomes into CVDP reports. It does not modify the input JSONL or the
-Hugging Face dataset. The native runner remains the default.
+Hugging Face dataset. This is an opt-in experimental backend; the native runner
+remains the default.
 
 ## Installation and scope
 
@@ -71,7 +72,9 @@ contains only supported tasks.
 `<prefix>/harbor_tasks`. `--harbor-job-name NAME` sets a new job name;
 otherwise one is generated. Jobs use the local Docker backend and are saved
 under `<prefix>/harbor_jobs`. Native transformation, reference-patch, network,
-and queue-timeout options are not accepted in Harbor mode.
+and explicit queue-timeout options are not accepted in Harbor mode. An inherited
+`QUEUE_TIMEOUT` setting from the environment or `.env` is ignored because Harbor
+manages its own queue.
 
 `--harbor-agent-import-path MODULE:CLASS` selects a custom agent instead of a
 named agent. `--harbor-agent-kwarg KEY=VALUE` may be repeated with distinct keys;
@@ -94,10 +97,19 @@ attempts are ordered by stable trial identity; sample indices do not imply
 that different tasks ran at the same time. Source hashes, selected task IDs,
 resource settings, and the requested Harbor version are recorded separately
 from dataset identity. Standalone imports do not infer the installed Harbor
-version from the adapter's pin.
+version from the adapter's pin. Report metadata also records the report-generating
+runner's Git version, full commit, and dirty status, separately from the dataset
+and Harbor identities. For reimports, this identifies the importer, not the code
+that originally evaluated the trials.
 
-Present trials with missing/malformed rewards, nullable verifier fields,
-timeouts, or other trial exceptions remain explicit failed observations.
+Present trials with missing/malformed rewards, verifier timeouts, or other trial
+exceptions remain explicit failed observations. Harbor continues verification
+after an `AgentTimeoutError`: in that case the verifier reward determines the
+score, matching native harness scoring, and the agent timeout remains recorded
+as a warning and in the standard report's `agent_details`. A missing verifier
+reward still fails. After an agent timeout, a pass requires completed
+`verifier_result.rewards` in Harbor's result; a fallback reward file cannot hide
+a subsequent verification failure.
 Rewards must be finite numbers in `[0, 1]`; the default passing threshold is
 1.0 (`--harbor-reward-threshold` can select a value in `(0, 1]`). Unknown or
 conflicting task identities, duplicate trial identities, mixed agents/models, unequal attempt
@@ -113,7 +125,10 @@ scheduled. Keep the original Harbor job directory for diagnosis or reimport.
 ## Resource settings and validation limits
 
 `DOCKER_TIMEOUT_AGENT` maps to the task's agent timeout and `DOCKER_TIMEOUT`
-maps to its verifier timeout. The defaults are 600 seconds each.
+maps to its verifier timeout. The defaults are 600 seconds each. Harbor applies
+the verifier budget to the entire trial's verification; the native runner grants
+the harness budget separately to each Compose service. Equal numeric values
+therefore do not imply equal budgets for tasks with multiple services.
 
 Harbor uses a shared container for the agent and verifier. If either native
 memory-limit variable is configured, it becomes the shared cap. If both are
@@ -126,8 +141,11 @@ behavior is not promised by the adapter. Record these settings with results.
 Offline validation uses synthetic exports, local harmless verifier processes,
 mocked Harbor commands, and real CVDP report generation. Synthetic live
 Harbor 0.1.44/Docker checks exercise Verilog compilation, successful and failed
-verification, timeouts, resource settings, and reporting. These checks do not
-establish benchmark score parity or validate model-backed agent behavior.
+verification, timeouts, resource settings, and reporting. A separate two-attempt
+live check with Claude Code 2.1.268 and `claude-fable-5-1` verified agent-created
+RTL, hidden-test execution, repeated-trial reporting, and standalone reimport.
+These synthetic checks do not establish benchmark score parity or compatibility
+with every Harbor agent/model.
 The versioned CLI and config fields were checked against the installed package
 and the upstream 0.1.44 source at
 [`5f28b28`](https://github.com/harbor-framework/harbor/tree/5f28b287628db8db2bcf0a2dbcdccbfcf74cd36c).
@@ -153,3 +171,19 @@ take more than the configured five seconds. Keep the fresh
 output directory for the run log, job/trial artifacts, reports, and
 `verification.json`. Add `--prepare-only` to export and check the configuration
 without installing Harbor or invoking Docker.
+
+To exercise a model-backed agent, configure that agent's credentials and run:
+
+```bash
+python tools/verify_harbor_agent.py --output-dir /tmp/cvdp-harbor-agent-smoke \
+  --harbor-executable /path/to/isolated/bin/harbor \
+  --agent claude-code --model anthropic/MODEL_NAME --agent-version CLI_VERSION
+```
+
+Replace `MODEL_NAME` and `CLI_VERSION` with supported versions. This makes model
+requests in two disposable Docker containers, using a 2 GiB cap and a 300-second
+agent timeout. Each attempt must create a missing adder RTL file, which a hidden
+synthetic testbench checks over all 256 input pairs. The script asserts both
+outcomes, saved agent files, and Pass@2, and writes `verification.json` on success.
+It uses no benchmark/reference data. `--prepare-only` previews this task without
+model requests or Docker.

@@ -8,6 +8,7 @@ import datetime
 import subprocess
 import sys
 from src.constants import BLEU_SCORING_CATEGORIES, is_score_based_category, get_scoring_mode, SCORING_MODE_SCORE
+from src.runner_provenance import get_runner_provenance
 
 def auto_generate_text_report(json_path: str) -> None:
     """
@@ -164,6 +165,11 @@ class Report:
             print(f"Dataset: {self.dataset_path}")
         if self.timestamp:
             print(f"Generated: {self.timestamp}")
+        metadata = getattr(self, 'categories', {}).get('metadata', {})
+        if metadata.get('runner_version'):
+            print(f"Report runner: {metadata['runner_version']}")
+        if metadata.get('runner_commit'):
+            print(f"Runner commit: {metadata['runner_commit']}")
             
         # Print run configuration information
         print("\n=== Run Configuration ===")
@@ -435,6 +441,7 @@ class Report:
 
         # Add metadata to the report
         self.categories['metadata'] = {
+            **get_runner_provenance(),
             'dataset_path': self.dataset_path,
             'timestamp': self.timestamp,
             'golden_mode': self.golden_mode,

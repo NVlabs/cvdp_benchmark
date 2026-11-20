@@ -48,7 +48,7 @@ python run_benchmark.py -f dataset.jsonl -l -m gpt-4 -p work_experiment -t 4
 - `-f, --filename <file>` - **Required.** Input JSON file with test cases
 - `-l, --llm` - Enable LLM mode (required for non-agentic workflow)
 - `-m, --model <name>` - LLM model to use (uses DEFAULT_MODEL if not specified)
-- `-i, --id <issue_id>` - Run evaluation for single datapoint only
+- `-i, --id <datapoint_id>` - Run the dataset row with this complete ID
 
 **Configuration Options:**
 - `-c, --custom-factory <path>` - Path to custom model factory implementation (recommended to set in .env as CUSTOM_MODEL_FACTORY)
@@ -186,8 +186,8 @@ This allows you to set a project-wide default model that will be used automatica
 
 ### Directory Structure
 ```
-work/cvdp_[datapoint]/
-├── harness/[issue_id]/
+work/<project_id>/
+├── harness/<datapoint_number>/
 │   ├── docs/         # Documentation files
 │   ├── rtl/          # Hardware description files  
 │   ├── verif/        # Verification files
@@ -196,6 +196,22 @@ work/cvdp_[datapoint]/
 ├── prompts/          # Stored prompts and responses
 └── reports/          # Test results and analysis
 ```
+
+For an illustrative ID `cvdp_copilot_example_0005`, `--id` takes that whole
+string. The project is `cvdp_copilot_example`, and its datapoint number is
+`0005`, represented as `harness/5/` on disk. This number is not an attempt
+counter; different datapoints in a project can have different context, and
+their numbers need not be consecutive.
+
+Repeated samples live under separate prefixes: `run_samples.py -n 3` creates
+`<prefix>/sample_1/`, `sample_2/`, and `sample_3/`. Each contains its own project
+and harness directories. Changing `-k` changes the Pass@k calculation, not the
+number of generated samples or the datapoint number.
+
+Reports automatically record the reporting runner's Git version, full commit,
+and source dirty status in `metadata`. See
+[evaluation compatibility](README_FULL.md#v120-evaluation-compatibility) for
+the provenance fields and the limits of regenerating older results.
 
 ## Custom Models
 

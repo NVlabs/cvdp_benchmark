@@ -10,7 +10,17 @@ between run_benchmark.py and run_samples.py.
 
 import argparse
 import os
+import sys
 from .config_manager import config
+from .docker_resources import parse_memory_limit
+
+
+class _QueueTimeoutAction(argparse.Action):
+    """Distinguish an explicit native option from an inherited environment default."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        namespace._queue_timeout_explicit = True
 
 
 def add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -54,6 +64,7 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-p", "--prefix", default=default_prefix, type=str,
                        help=f"Prefix for output directories (default: {default_prefix})")
     parser.add_argument("-q", "--queue-timeout", default=default_queue_timeout, type=int,
+                       action=_QueueTimeoutAction,
                        help="Timeout in seconds for the entire queue of tasks (default: disabled)")
     parser.add_argument("-c", "--custom-factory", type=str,
                        help="Path to a custom model factory implementation")
@@ -104,6 +115,14 @@ def add_validation_checks(args: argparse.Namespace) -> None:
     Raises:
         SystemExit: If validation fails
     """
+    # Validate global resource settings before dataset preparation or model calls.
+    try:
+        for setting in ("DOCKER_HARNESS_MEMORY_LIMIT", "DOCKER_AGENT_MEMORY_LIMIT"):
+            parse_memory_limit(config.get(setting), setting)
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+
     # Check if disable-patch is used with llm mode (invalid)
     if args.no_patch and args.llm:
         print("Error: --no-patch can only be used in golden mode (without --llm)")
@@ -156,4 +175,4 @@ def clean_filename(filename: str) -> str:
     Returns:
         str: The cleaned filename
     """
-    return filename.replace('"', "").replace("'", "") 
+    return filename.replace('"', "").replace("'", "")

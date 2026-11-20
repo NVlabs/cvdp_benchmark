@@ -262,13 +262,31 @@ python run_benchmark.py -f dataset.jsonl -l -g my-agent -p work_experiment1 -o
 python run_benchmark.py -f dataset.jsonl -l -g my-agent -t 4
 ```
 
+### Datapoint IDs and samples
+
+`--id` takes the complete dataset row ID, for example the illustrative
+`cvdp_agentic_example_0005`. The project is `cvdp_agentic_example`; `0005` is its
+datapoint number, stored under `<prefix>/cvdp_agentic_example/harness/5/` in the
+native workflow. That directory number is not an attempt counter. Datapoints
+from one project can have different initial context and nonconsecutive numbers.
+
+`run_samples.py -n 3` creates `<prefix>/sample_1/`, `sample_2/`, and `sample_3/`,
+each with independent project workspaces. The `-k` setting controls the Pass@k
+calculation; it does not add attempts or change datapoint IDs.
+
+Reports automatically record the reporting runner's Git version, full commit,
+and source dirty status in `metadata`. See
+[evaluation compatibility](README_FULL.md#v120-evaluation-compatibility) for
+provenance details, including the distinction between report generation and
+the original evaluation run.
+
 ### Complete Command-Line Options
 
 **Core Arguments:**
 - `-f, --filename <file>` - **Required.** Input JSON file with test cases
 - `-l, --llm` - Enable agent mode (required for agentic workflow)
 - `-g, --agent <name>` - **Required.** Docker image name for your agent
-- `-i, --id <issue_id>` - Run evaluation for single datapoint only
+- `-i, --id <datapoint_id>` - Run the dataset row with this complete ID
 
 **Configuration Options:**
 - `-a, --answers <file>` - File containing pre-computed answers to prompts

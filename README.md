@@ -232,6 +232,7 @@ For comprehensive documentation including detailed installation instructions, co
 - **[README_FULL.md](README_FULL.md)** - Complete documentation with detailed guides and configuration
 - **[README_NON_AGENTIC.md](README_NON_AGENTIC.md)** - Complete guide for non-agentic evaluation workflow
 - **[README_AGENTIC.md](README_AGENTIC.md)** - Complete guide for Docker agent evaluation workflow
+- **[README_HARBOR.md](README_HARBOR.md)** - Experimental, opt-in Harbor integration with a separate pinned environment and a limited supported task subset
 - **[LOCAL_INFERENCE_GUIDE.md](LOCAL_INFERENCE_GUIDE.md)** - Guide for using local models instead of API-based models
 - **[examples/README.md](examples/README.md)** - Custom model and agent development for end users
 - **[README_DEVELOPER.md](README_DEVELOPER.md)** - Internal development and architecture documentation

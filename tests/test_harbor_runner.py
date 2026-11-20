@@ -37,6 +37,11 @@ class HarborRunnerTest(unittest.TestCase):
             "DOCKER_TIMEOUT": 600, "DOCKER_TIMEOUT_AGENT": 600,
             "OSS_SIM_IMAGE": "nvidia/cvdp-sim:v1.0.0", "QUEUE_TIMEOUT": None,
         }))
+        self.provenance = {"runner_version": "synthetic-test", "runner_commit": "a" * 40,
+                           "runner_dirty": False, "runner_provenance": "git",
+                           "runner_identity_scope": "report_generation"}
+        self.enterContext(patch("src.runner_provenance._cached_runner_provenance",
+                                return_value=self.provenance))
 
     def write_dataset(self, rows):
         self.dataset.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -101,6 +106,9 @@ class HarborRunnerTest(unittest.TestCase):
         self.assertEqual(command.call_count, 2)
         report = json.loads(report_path.read_text())
         self.assertEqual(report["metadata"]["n_samples"], 3)
+        for key, value in self.provenance.items():
+            self.assertEqual(report["metadata"][key], value)
+            self.assertTrue(all(sample["metadata"][key] == value for sample in report["samples"]))
         problem = report["pass_at_k"]["problems"]["cvdp_agentic_widget"]
         self.assertAlmostEqual(problem["pass_probability"], 2 / 3)
         self.assertEqual(len(problem["sample_results"]), 3)
@@ -165,6 +173,33 @@ class HarborRunnerTest(unittest.TestCase):
         with patch.dict(config.config, {"DOCKER_AGENT_MEMORY_LIMIT": "12345678"}):
             with self.assertRaisesRegex(ValueError, "whole MiB"):
                 runner.resource_settings()
+
+    def test_inherited_native_queue_timeout_is_ignored_but_explicit_option_rejected(self):
+        with patch.dict(config.config, {"QUEUE_TIMEOUT": 3600}):
+            args = self.args("--convert-to-harbor")
+            self.assertIsNone(args.queue_timeout)
+            self.assertEqual(len(self.run_silently(args).task_dirs), 1)
+            for option in (("-q", "0"), ("--queue-timeout", "30"), ("--queue-timeout=30",)):
+                with self.subTest(option=option), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self.args("--convert-to-harbor", *option)
+
+    def test_nonzero_launch_without_complete_job_preserves_exit_status(self):
+        for incomplete_job in (False, True):
+            with self.subTest(incomplete_job=incomplete_job):
+                args = self.args("--run-with-harbor", "--harbor-agent", "synthetic",
+                                 "--harbor-n-attempts", "2")
+                args.prefix = str(self.root / f"failed-{incomplete_job}")
+                def failed(command, **kwargs):
+                    if command[-1] == "--version":
+                        return subprocess.CompletedProcess(command, 0, runner.HARBOR_VERSION + "\n", "")
+                    if incomplete_job:
+                        job = json.loads(Path(command[-1]).read_text())
+                        (Path(job["jobs_dir"]) / job["job_name"]).mkdir(parents=True)
+                    return subprocess.CompletedProcess(command, 7)
+                with patch.object(runner.subprocess, "run", side_effect=failed):
+                    with self.assertRaisesRegex(RuntimeError, "Harbor exited with status 7; unable to import complete"):
+                        self.run_silently(args)
+                self.assertFalse((Path(args.prefix) / "report.json").exists())
 
     def test_nonzero_harbor_exit_keeps_recovered_reports_and_fails(self):
         args = self.args("--run-with-harbor", "--harbor-agent", "synthetic")

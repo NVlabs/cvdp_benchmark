@@ -29,6 +29,7 @@ from collections import defaultdict
 from src.config_manager import config
 from src.argparse_common import add_common_arguments, add_validation_checks, clean_filename
 from src.logging_util import setup_logging, cleanup_logging
+from src.runner_provenance import get_runner_provenance
 
 def extract_problem_id_from_test_id(test_id: str) -> str:
     """
@@ -65,6 +66,7 @@ def combine_reports(sample_prefixes: List[str], output_prefix: str, n_samples: i
     # Initialize the composite report
     composite_report = {
         "metadata": {
+            **get_runner_provenance(),
             "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "n_samples": n_samples,
             "k_threshold": k_threshold,
@@ -289,7 +291,7 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
         # Add all arguments from the original command
         for arg_name, arg_value in vars(args).items():
             # Skip our custom args and the command argument
-            if arg_name in ["n_samples", "k_threshold", "prefix", "command"]:
+            if arg_name in ["n_samples", "k_threshold", "prefix", "command", "_queue_timeout_explicit"]:
                 continue
             
             # Skip the ID parameter if it's None and we're in benchmark mode
@@ -388,4 +390,4 @@ if __name__ == "__main__":
     atexit.register(cleanup_logging)
     
     # Run the samples
-    run_samples(args, args.n_samples, args.k_threshold) 
+    run_samples(args, args.n_samples, args.k_threshold)

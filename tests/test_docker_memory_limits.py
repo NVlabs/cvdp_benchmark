@@ -270,6 +270,29 @@ class GeneratedLaunchTests(unittest.TestCase):
         repo.log_run.assert_not_called()
         self.assertFalse((self.issue / "run_docker_harness_harness.sh").exists())
 
+    def test_objective_preserves_reservation_conflict_before_launch(self):
+        repo = Repository.__new__(Repository)
+        repo.id = 1
+        repo.network_name = None
+        repo.issue_path = str(self.issue)
+        repo.logfile = str(self.issue / "report")
+        repo.docker_cmd = Mock(return_value="")
+        repo.log_run = Mock()
+        path = self.compose("docker-compose.yml", "harness")
+        compose = yaml.safe_load(path.read_text())
+        compose["services"]["harness"]["mem_reservation"] = "3g"
+        path.write_text(yaml.safe_dump(compose))
+
+        with patch.dict(config.config, {HARNESS_LIMIT: "2g"}):
+            with self.assertRaisesRegex(
+                ValueError, f"{HARNESS_LIMIT}=.*is below service 'harness' mem_reservation"
+            ):
+                repo.obj()
+
+        repo.log_run.assert_not_called()
+        self.assertFalse((self.issue / "run_docker_harness_harness.sh").exists())
+        self.assertFalse((self.issue / "docker-compose.memory-limit.yml").exists())
+
     def test_reused_workspace_excludes_overrides_from_solution_mounts_and_changes(self):
         processor = AgenticProcessor.__new__(AgenticProcessor)
         (self.issue / "rtl").mkdir()

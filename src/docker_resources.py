@@ -114,5 +114,5 @@ def compose_file_args(
     finally:
         if temporary_path is not None and os.path.exists(temporary_path):
             os.unlink(temporary_path)
-    print(f"Using {setting}={limit} bytes (container swap disabled)")
+    print(f"Using {setting}={limit} bytes (requesting no container swap)")
     return f"{args} -f {shlex.quote(str(override_path))}"

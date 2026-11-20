@@ -71,10 +71,14 @@ def validate_harbor_arguments(parser, args):
     # These native modes would otherwise be silently bypassed by the adapter.
     unsupported = ("answers", "regenerate_report", "no_patch", "custom_factory", "prompts_responses_file",
                    "force_agentic", "force_copilot", "force_agentic_include_golden", "force_agentic_include_harness",
-                   "copilot_refine", "repo_url", "commit_hash", "network_name", "external_network", "queue_timeout")
+                   "copilot_refine", "repo_url", "commit_hash", "network_name", "external_network")
     for field in unsupported:
         if getattr(args, field, None):
             parser.error(f"--{field.replace('_', '-')} is not supported in Harbor mode")
+    if getattr(args, "_queue_timeout_explicit", False):
+        parser.error("--queue-timeout is not supported in Harbor mode")
+    # A shared .env may configure the native task queue. Harbor owns its queue.
+    args.queue_timeout = None
 
 
 def select_task_ids(filename, args):
@@ -198,6 +202,7 @@ def fresh_directory(path):
 
 def write_imported_reports(imported, prefix, filename, pass_k, provenance):
     from src.report import Report
+    from src.runner_provenance import get_runner_provenance
     from run_reporter import ResultParser, validate_k_threshold
 
     n_samples = len(imported.samples)
@@ -227,7 +232,7 @@ def write_imported_reports(imported, prefix, filename, pass_k, provenance):
         report_path = prefix / "report.json"
     else:
         report_path = prefix / "composite_report.json"
-        composite = {"metadata": {"composite": True, "n_samples": n_samples, "k_threshold": pass_k,
+        composite = {"metadata": {**get_runner_provenance(), "composite": True, "n_samples": n_samples, "k_threshold": pass_k,
                                   "dataset_path": str(filename), "model_agent": provenance.get("model_agent", "harbor"),
                                   "harbor": provenance, "sample_prefixes": [str(path) for path in sample_dirs]},
                      "samples": sample_reports}
@@ -293,8 +298,15 @@ def run_harbor(args, filename):
     provenance.update({"model_agent": f"harbor:{args.harbor_agent or args.agent or args.harbor_agent_import_path}",
                        "model": args.harbor_model or args.model, "job_config": str(config_path),
                        "harbor_exit_code": result.returncode})
-    imported = import_harbor_jobs([jobs_dir / job_name], filename, args.harbor_reward_threshold,
-                                  expected_ids=selected, expected_attempts=args.harbor_n_attempts)
+    job_dir = jobs_dir / job_name
+    try:
+        imported = import_harbor_jobs([job_dir], filename, args.harbor_reward_threshold,
+                                     expected_ids=selected, expected_attempts=args.harbor_n_attempts)
+    except (ValueError, OSError) as error:
+        if result.returncode:
+            raise RuntimeError(f"Harbor exited with status {result.returncode}; unable to import complete "
+                               f"trial results from {job_dir}: {error}") from error
+        raise
     report_path = write_imported_reports(imported, prefix, filename, args.harbor_pass_k, provenance)
     if result.returncode:
         raise RuntimeError(f"Harbor exited with status {result.returncode}; recovered trial reports are at {report_path}")

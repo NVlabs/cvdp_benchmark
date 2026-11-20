@@ -367,7 +367,9 @@ class Repository:
         else:
             returncode, pid = self.exec_timeout(cmd, kill, None, monitor_dir, monitor_kill_cmd)
 
-        return {"result" : returncode, "log" : logfile, "error_msg" : None, "execution" : time.time() - start_time, "pid": pid}
+        error_msg = (f"Harness returned status 124; this may indicate a timeout (configured limit: {DOCKER_TIMEOUT}s)"
+                     if returncode == 124 else None)
+        return {"result" : returncode, "log" : logfile, "error_msg" : error_msg, "execution" : time.time() - start_time, "pid": pid}
 
     def log_docker(self, docker : str = "", cmd : str = "", service : str = "", logfile : str = "", 
                   monitor_size=True):
@@ -522,6 +524,8 @@ class Repository:
             patches (dict): Optional patches to apply
             root_dir (str): Optional subdirectory to extract (e.g., "external")
         """
+        import shlex
+
         volume_name = self.volume_name or f"{self.id}_workspace"
         
         # Create the create_workspace_volume.sh script
@@ -633,21 +637,19 @@ class Repository:
                 script_file.write("  -v \"$MIRROR_DIR:/repo:ro\" \\\n")
                 script_file.write("  -v \"$PATCH_DIR:/patch:ro\" \\\n")
                 script_file.write(f"  -v {volume_name}:/workspace \\\n")
-                script_file.write("  patch_image bash -c '\n")
-                script_file.write("    set -ex\n")
-                script_file.write("    mkdir /rundir && cd /rundir\n")
-                script_file.write("    git config --global --add safe.directory /repo\n")
-                script_file.write("    git init\n")
-                script_file.write("    git remote add origin /repo\n")
-                script_file.write(f"    git fetch --depth 1 origin {commit_hash}\n")
-                script_file.write(f"    git checkout {commit_hash}\n")
-                script_file.write("    bash /patch/safe-apply.sh /patch/patch.diff\n")
-                
-                # Copy to workspace (same approach as GitRepositoryManager)
-                root = f"{root_dir}/." if root_dir else "."
-                script_file.write(f"    cp -a ./{root} /workspace/\n")
-                script_file.write("    echo \"Workspace setup complete\"\n")
-                script_file.write("'\n\n")
+                checkout_script = (
+                    "set -ex\n"
+                    "mkdir /rundir\ncd /rundir\n"
+                    "git config --global --add safe.directory /repo\n"
+                    "git init\n"
+                    "git remote add origin /repo\n"
+                    f"git fetch --depth 1 origin {shlex.quote(commit_hash)}\n"
+                    f"git checkout {shlex.quote(commit_hash)}\n"
+                    "bash /patch/safe-apply.sh /patch/patch.diff\n"
+                    + git_utils.workspace_copy_command(root_dir)
+                    + 'echo "Workspace setup complete"\n'
+                )
+                script_file.write(f"  patch_image bash -c {shlex.quote(checkout_script)}\n\n")
                 
                 # Fix volume ownership to current user
                 script_file.write("# Fix volume ownership to current user\n")
@@ -1007,6 +1009,10 @@ class Repository:
 
         try:
             result = self.obj_harness(self.issue_path, self.logfile, uut)
+        except ValueError:
+            # Configuration errors need their actionable setting/service message.
+            # The pipeline's caller records the exception with the datapoint.
+            raise
         except:
             result = ([{"result" : 1, "log" : None, "error_msg": "Failed to execute objective harness", "execution": 0}], 1)
             print(f"[ERROR] Failed to execute {uut} harness...")

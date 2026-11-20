@@ -108,6 +108,10 @@ class RepositoryServiceAccountingTest(unittest.TestCase):
 
         self.assertEqual([item["result"] for item in results], [0, 124, 0])
         self.assertEqual(errors, 1)
+        self.assertIsNone(results[0]["error_msg"])
+        self.assertIn("status 124", results[1]["error_msg"])
+        self.assertIn(f"{DOCKER_TIMEOUT}s", results[1]["error_msg"])
+        self.assertIsNone(results[2]["error_msg"])
         self.assertEqual(self.repository.log_docker.call_count, 3)
         self.assertEqual(
             [Path(item["log"]).name for item in results],

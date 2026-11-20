@@ -2830,7 +2830,7 @@ class AgenticProcessor (DatasetProcessor):
     def create_repo (self, id : str, model : OpenAI_Instance = None):
         """
         Clone & checkout a real git repo (via CLI flags or JSON fields),
-        read only the `external/` folder into memory, then fall back to
+        expose `external/` plus public repository `docs/`, then fall back to
         JSON‐dump logic if no git info is present.
         """
 
@@ -2868,7 +2868,8 @@ class AgenticProcessor (DatasetProcessor):
             # with_solutions dataset file.
             patches = ctx.get('patch', {}) if self.golden and not self.disable_patch else {}
             
-            # Determine root directory (extract only external/ folder for CVDP repos).
+            # CVDP wrapper repos expose external/ and sibling public docs/.
+            # GitRepositoryManager adds docs/ without exposing other wrapper files.
             # _ext_ repos (e.g. cvdp_agentic_heavy_ext_cheriot-ibex) ARE the external code
             # at the repo root — no external/ subdirectory exists in them.
             root_dir = (
@@ -2887,8 +2888,13 @@ class AgenticProcessor (DatasetProcessor):
             )
             
             if not success:
-                print(f"[ERROR] Failed to create git workspace for {id}, falling back to regular mode")
-                # Fall through to the regular mode below
+                raise RuntimeError(
+                    f"Failed to prepare requested git workspace for {id} "
+                    f"from {repo_url!r} at commit {commit_sha!r}. "
+                    "Check repository/commit access, Docker availability, and "
+                    "external/docs path conflicts. JSON-context fallback is "
+                    "disabled for git-backed datapoints."
+                )
             else:
                 (_, repo) = self.create_repository(id, harness, name, issue, {})
                 repo.volume_name = volume_name

@@ -133,14 +133,47 @@ class HarborResultsTest(unittest.TestCase):
         self.assertIn("Malformed reward.json", " ".join(result.trials[0]["diagnostics"]))
 
     def test_exception_overrides_positive_reward_and_preserves_details(self) -> None:
-        exception = {"exception_type": "AgentTimeoutError", "exception_message": "timed out", "exception_traceback": "trace"}
+        exception = {"exception_type": "VerifierTimeoutError", "exception_message": "timed out", "exception_traceback": "trace"}
         self.trial(exception_info=exception)
         result = self.import_job()
         test = result.samples[0][self.ids[0]]["tests"][0]
         self.assertEqual(test["result"], 1)
         self.assertEqual(test["harbor_score"], 1)
-        self.assertIn("AgentTimeoutError", test["error_msg"])
+        self.assertIn("VerifierTimeoutError", test["error_msg"])
         self.assertEqual(result.trials[0]["trial_result"]["exception_info"], exception)
+
+    def test_agent_timeout_keeps_verifier_score_and_warning(self) -> None:
+        exception = {"exception_type": "AgentTimeoutError", "exception_message": "agent timed out"}
+        for identity, reward in (("pass", 1), ("fail", 0), ("missing", None)):
+            self.trial(identity=identity, reward=reward, exception_info=exception)
+        result = self.import_job()
+        records = {record["identity"]: record for record in result.trials}
+        self.assertFalse(records["pass"]["failed"])
+        self.assertTrue(records["fail"]["failed"])
+        self.assertTrue(records["missing"]["failed"])
+        for record in records.values():
+            self.assertIn("AgentTimeoutError", record["warnings"][0])
+            self.assertEqual(record["trial_result"]["exception_info"], exception)
+            test = result.samples[record["sample_index"]][self.ids[0]]["tests"][0]
+            self.assertIn("agent timed out", test["error_msg"])
+            report = Report(result.samples[record["sample_index"]]).categories
+            self.assertEqual(report["agent_details"]["status_counts"], {"timeout": 1})
+            self.assertIn("agent timed out", report["agent_details"]["runs"][0]["error_msg"])
+
+    def test_agent_timeout_cannot_mask_failed_verification_with_positive_reward_file(self) -> None:
+        exception = {"exception_type": "AgentTimeoutError", "exception_message": "agent timed out"}
+        for index, verifier_result in enumerate((None, {}, {"rewards": None})):
+            trial = self.trial(identity=f"incomplete-{index}", verifier_result=verifier_result,
+                               exception_info=exception)
+            (trial / "verifier").mkdir()
+            (trial / "verifier/reward.json").write_text('{"reward": 1}')
+        result = self.import_job()
+        for sample in result.samples:
+            outcome = sample[self.ids[0]]
+            self.assertEqual(outcome["errors"], 1)
+            self.assertEqual(outcome["agent_status"], "timeout")
+            self.assertEqual(outcome["tests"][0]["harbor_score"], 1)
+            self.assertIn("verifier did not complete", outcome["tests"][0]["error_msg"])
 
     def test_malformed_nullable_sections_become_failed_outcomes(self) -> None:
         for i, fields in enumerate(({"verifier": "bad"}, {"verifier_result": []}, {"config": 42}, {"exception_info": []})):

@@ -151,11 +151,23 @@ def _read_trial(trial_dir: Path, dataset_index: dict, reward_threshold: float,
     else:
         score = float(reward)
 
+    warnings = []
     exception = result.get("exception_info")
     if exception is not None and not isinstance(exception, dict):
         diagnostics.append("Harbor exception_info must be an object or null")
     elif exception:
-        diagnostics.append("Harbor trial exception: " + json.dumps(exception, sort_keys=True))
+        message = "Harbor trial exception: " + json.dumps(exception, sort_keys=True)
+        if exception.get("exception_type") == "AgentTimeoutError":
+            # Harbor still runs verification after an agent timeout. Like the
+            # native runner, score the completed harness and retain agent status.
+            warnings.append(message)
+            # Harbor preserves its first exception even if verification later
+            # fails. A reward file alone cannot prove that verification finished.
+            if reward_source != "result.json:verifier_result.rewards":
+                diagnostics.append("Harbor verifier did not complete after agent timeout; "
+                                   "a fallback reward file is not an authoritative result")
+        else:
+            diagnostics.append(message)
     execution = _execution_time(verifier, diagnostics)
     failed = bool(diagnostics) or score is None or score < reward_threshold
     if not diagnostics and failed:
@@ -178,6 +190,7 @@ def _read_trial(trial_dir: Path, dataset_index: dict, reward_threshold: float,
         "reward_source": reward_source,
         "reward_json": reward_text,
         "diagnostics": diagnostics,
+        "warnings": warnings,
         "failed": failed,
     }
     outcome = {
@@ -186,7 +199,7 @@ def _read_trial(trial_dir: Path, dataset_index: dict, reward_threshold: float,
         "tests": [{
             "result": int(failed),
             "log": str(logfile) if logfile.is_file() else None,
-            "error_msg": "; ".join(diagnostics) if diagnostics else None,
+            "error_msg": "; ".join(diagnostics + warnings) if diagnostics or warnings else None,
             "execution": execution,
             "harbor_score": score,
             "harbor_rewards": rewards,
@@ -194,6 +207,10 @@ def _read_trial(trial_dir: Path, dataset_index: dict, reward_threshold: float,
         }],
         "errors": int(failed),
     }
+    if warnings:
+        # Standard reports retain native-style agent status even when the
+        # verifier passes; passing-test summaries omit test error_msg fields.
+        outcome.update(agent_status="timeout", agent_error="; ".join(warnings))
     return metadata["id"], outcome, record
 
 

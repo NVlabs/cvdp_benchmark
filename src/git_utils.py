@@ -17,6 +17,7 @@ import time
 import threading
 import tempfile
 import shutil
+import shlex
 from collections import defaultdict
 from typing import Dict, Optional, Tuple
 from .config_manager import config
@@ -104,6 +105,55 @@ def get_repo_mirror_filename(repo_url: str) -> str:
     else:
         mirror_key = normalize_repo_url(repo_url)
     return f"{get_repo_hash(mirror_key)}.git"
+
+
+def workspace_copy_command(root_dir: Optional[str], workspace_dir: str = "/workspace") -> str:
+    """Copy the selected checkout tree and its public heavy-task documentation.
+
+    CVDP wrapper repositories keep task documentation alongside ``external/``.
+    Only that sibling ``docs/`` tree is added; other wrapper files, Git history,
+    reference patches, and hidden harnesses remain outside the workspace. This
+    shell fragment is shared by normal preparation and generated replay scripts
+    and must run under ``bash`` with ``set -e`` from the checked-out commit.
+    """
+    root = f"./{root_dir}/." if root_dir else "./."
+    copy = f"cp -a -- {shlex.quote(root)} {shlex.quote(workspace_dir.rstrip('/') + '/')}\n"
+    if root_dir != "external":
+        return copy
+    return (
+        'if [ ! -d ./external ] || [ -L ./external ]; then\n'
+        '  echo "Heavy workspace external/ must be a real directory" >&2; exit 1\n'
+        'fi\n'
+        + copy
+        + f"_cvdp_workspace={shlex.quote(workspace_dir)}\n"
+        + '''if [ -e ./docs ] || [ -L ./docs ]; then
+  if [ ! -d ./docs ] || [ -L ./docs ]; then
+    echo "Heavy workspace docs/ must be a real directory" >&2; exit 1
+  fi
+  if [ -n "$(find ./docs -type l -print -quit)" ]; then
+    echo "Heavy workspace docs/ cannot contain symlinks" >&2; exit 1
+  fi
+  if [ -L "$_cvdp_workspace/docs" ] || { [ -e "$_cvdp_workspace/docs" ] && [ ! -d "$_cvdp_workspace/docs" ]; }; then
+    echo "Heavy workspace docs/ conflicts with the external tree" >&2; exit 1
+  fi
+  # Preflight every destination before merging. Identical files are harmless,
+  # but a different file or a symlink must not silently replace public context.
+  while IFS= read -r -d "" _cvdp_doc_path; do
+    _cvdp_doc_target="$_cvdp_workspace/${_cvdp_doc_path#./}"
+    if [ -L "$_cvdp_doc_target" ]; then
+      echo "Heavy docs path is a symlink: $_cvdp_doc_target" >&2; exit 1
+    fi
+    if [ -e "$_cvdp_doc_target" ]; then
+      if [ -d "$_cvdp_doc_path" ] && [ -d "$_cvdp_doc_target" ]; then continue; fi
+      if [ -f "$_cvdp_doc_path" ] && [ -f "$_cvdp_doc_target" ] && cmp -s -- "$_cvdp_doc_path" "$_cvdp_doc_target"; then continue; fi
+      echo "Heavy docs path conflicts with the external tree: $_cvdp_doc_target" >&2; exit 1
+    fi
+  done < <(find ./docs -mindepth 1 -print0)
+  mkdir -p "$_cvdp_workspace/docs"
+  cp -a -- ./docs/. "$_cvdp_workspace/docs/"
+fi
+'''
+    )
 
 
 class GitRepositoryManager:
@@ -470,7 +520,6 @@ class GitRepositoryManager:
             True if successful, False otherwise
         """
         try:
-            root = f"{root_dir}/." if root_dir else "."
             log_file = os.path.join(patch_dir, "patch_log.txt")
             
             # Build command using original approach
@@ -481,15 +530,15 @@ class GitRepositoryManager:
                 "-v", f"{volume_name}:/workspace",
                 "patch_image",
                 "bash", "-c",
-                "set -ex && "
-                "mkdir /rundir && cd /rundir && "
-                "git config --global --add safe.directory /repo && "
-                "git init && "
-                "git remote add origin /repo && "
-                f"git fetch --depth 1 origin {commit_hash} && "
-                f"git checkout {commit_hash} && "
-                "bash /patch/safe-apply.sh /patch/patch.diff && "
-                f"cp -a ./{root} /workspace/"
+                "set -ex\n"
+                "mkdir /rundir\ncd /rundir\n"
+                "git config --global --add safe.directory /repo\n"
+                "git init\n"
+                "git remote add origin /repo\n"
+                f"git fetch --depth 1 origin {shlex.quote(commit_hash)}\n"
+                f"git checkout {shlex.quote(commit_hash)}\n"
+                "bash /patch/safe-apply.sh /patch/patch.diff\n"
+                + workspace_copy_command(root_dir)
             ]
             
             print(f"[INFO] Running patch container: {' '.join(patch_cmd)}")

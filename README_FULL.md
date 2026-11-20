@@ -333,6 +333,23 @@ and `k` cannot exceed the number of available samples.
 The v1.2.0 runner changes do not modify the Hugging Face dataset. Record the
 runner version and Git commit separately from the dataset version and hash.
 
+New `report.json` files record `runner_version` (a Git describe identifier),
+`runner_commit` (the full commit SHA), and `runner_dirty` in `metadata`.
+Commits after a tag include their distance and hash; checkouts without a
+reachable tag use `git-<commit>` rather than claiming a release version.
+The dirty check covers runner source, documentation, tests, and build
+configuration, honors Git ignore rules, and excludes dataset/result contents.
+Git identity is captured once at the first report generation in each process.
+If Git is unavailable, the version is `unknown` and the commit/dirty fields are
+`null`; `runner_provenance` indicates `git`, `partial`, or `unavailable`.
+
+`runner_identity_scope` is `report_generation`: these fields identify the code
+that generated the report. Regenerating old raw results or importing an
+external Harbor job does not establish which runner originally produced those
+results. Keep the original reports and run settings when comparing scores.
+Composite reports identify the runner that combined them and retain each
+embedded sample report's own metadata.
+
 - Copilot cid014 prompts now request the complete file when adding assertions
   to an existing input file. Any copilot category with one overlapping input
   and output filename receives an explicit whole-file replacement reminder.
@@ -484,6 +501,17 @@ docker build -t cvdp-cadence-verif:latest .
 
 See the [Cadence Docker example](examples/cadence_docker/README.md) for detailed setup instructions.
 
+## Heavy-Agent Workspace Context
+
+For CVDP wrapper repositories, the runner copies `external/` contents to the
+workspace root and merges sibling public `docs/` into `workspace/docs/` from
+the same checked-out context. Other wrapper paths remain excluded. Directory
+and bundle contexts, including generated `create_workspace_volume.sh` replay
+scripts, use this layout; unwrapped `_ext_` repositories retain their existing
+root layout. A missing sibling `docs/` directory is allowed. Conflicting files
+with different contents, or symlinks in documentation paths, fail explicitly
+rather than overwrite files or redirect copying.
+
 ## Docker Memory Limits
 
 Set separate limits for harness and agent containers in `.env` or the process
@@ -537,11 +565,26 @@ For detailed configuration and implementation details, see [README_DEVELOPER.md]
 
 ## Complete Command-Line Reference
 
+### Datapoint IDs and sample directories
+
+`-i` / `--id` selects the complete dataset row ID, such as the illustrative
+`cvdp_copilot_example_0005`. Here `cvdp_copilot_example` is the original project
+identifier and `0005` is that project's datapoint number. Its native workspace
+is `<prefix>/cvdp_copilot_example/harness/5/`; the numeric directory is not an
+attempt counter. Datapoint numbers may have gaps, and datapoints from the same
+project can supply different starting context.
+
+`run_samples.py -n 3` instead creates `<prefix>/sample_1/`, `sample_2/`, and
+`sample_3/`, each containing its own project workspaces. `-k` only selects the
+Pass@k calculation; it does not create more samples or change datapoint IDs.
+Harbor imports use separate `sample_000/`, `sample_001/`, etc., as described in
+the [Harbor guide](README_HARBOR.md).
+
 ### `run_benchmark.py` Options
 
 **Core Arguments:**
 - `-f, --filename <file>` - **Required.** Input dataset file
-- `-i, --id <issue_id>` - Evaluate single specific issue only
+- `-i, --id <datapoint_id>` - Evaluate the dataset row with this complete ID
 - `-l, --llm` - Enable LLM/agent mode (vs golden solution mode)
 
 **Model and Agent Selection:**
