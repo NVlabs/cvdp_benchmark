@@ -79,7 +79,15 @@ def verify_reports(prefix):
         result = trial["trial_result"]
         exception = result.get("exception_info")
         if trial["task_id"].endswith("timeout"):
-            assert exception and exception["exception_type"] == "VerifierTimeoutError", result
+            if exception:
+                assert exception["exception_type"] == "VerifierTimeoutError", result
+            else:
+                # Harbor may finish its internal retry while the first timed
+                # out service still holds the verifier lock. Require explicit
+                # overlap rejection and zero reward, not just any failure.
+                assert result["verifier_result"]["rewards"] == {"reward": 0}, result
+                output = (Path(trial["trial_dir"]) / "verifier/test-stdout.txt").read_text()
+                assert "overlapping retry fails closed" in output, output
         else:
             assert not exception, result
             assert result["verifier_result"]["rewards"]["reward"] == EXPECTED[trial["task_id"]]

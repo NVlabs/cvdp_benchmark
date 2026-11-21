@@ -240,6 +240,12 @@ timeout retry. A delayed successful verifier cannot overwrite the retry's zero
 reward. These checks also verify that container-created rewards and command
 summaries are readable by the host-side Harbor importer.
 
+Both standard and heavy verifiers invalidate an earlier invocation's reward
+when a retry starts. An overlapping retry fails closed while the original
+service retains its lock, including if its verifier parent was killed. A late
+success cannot overwrite the retry's zero reward. Standard retries also replace
+the artifact snapshot so deleted candidate files do not remain in the capture.
+
 The versioned CLI and config fields were checked against the installed package
 and the upstream 0.1.44 source at
 [`5f28b28`](https://github.com/harbor-framework/harbor/tree/5f28b287628db8db2bcf0a2dbcdccbfcf74cd36c).
