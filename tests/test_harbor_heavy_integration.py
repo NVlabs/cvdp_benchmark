@@ -18,7 +18,7 @@ from unittest.mock import patch
 import yaml
 
 from src.adapters.harbor import runner
-from src.adapters.harbor.cvdp import CODE_ROOT, PLAN_NAME, convert_dataset, convert_task, load_dataset_index
+from src.adapters.harbor.cvdp import CODE_ROOT, PLAN_NAME, convert_dataset, convert_task, extract_verifier_plan, load_dataset_index
 from src.argparse_common import add_common_arguments
 from src.config_manager import config
 
@@ -266,6 +266,62 @@ class HarborHeavyIntegrationTests(unittest.TestCase):
                 self.write_dataset([good, bad])
                 destination = self.root / ("rejected-" + variant)
                 with self.assertRaises(ValueError):
+                    convert_dataset(self.dataset, destination)
+                self.assertFalse(destination.exists())
+
+    def test_legacy_external_mount_matches_native_replacement_without_exporting_host_files(self):
+        from types import SimpleNamespace
+        from src.repository import Repository
+
+        row, _, _ = self.heavy_row()
+        compose = yaml.safe_load(row["harness"]["docker-compose.yml"])
+        mounts = ["./src:/src", "../../external/:/code/external/:ro"]
+        compose["services"]["check"]["volumes"] = mounts
+        row["harness"]["docker-compose.yml"] = yaml.safe_dump(compose)
+        original = copy.deepcopy(row)
+
+        # Exercise the actual native restoration rule as well as the export.
+        restored = {}
+        native = SimpleNamespace(name="synthetic", id="1", requires_eda_license=False,
+                                 network_name=None, write_file=lambda name, text: restored.update({name: text}))
+        with redirect_stdout(io.StringIO()):
+            Repository.restore_files(native, {"docker-compose.yml": row["harness"]["docker-compose.yml"]})
+        native_compose = yaml.safe_load(restored["harness/1/docker-compose.yml"])
+        self.assertEqual(native_compose["services"]["check"]["volumes"], ["./src:/src"])
+
+        task = self.convert([row]).task_dirs[0]
+        code = task / "environment/workspace/code"
+        self.assertTrue((code / "rtl/design.sv").is_file())
+        self.assertFalse((code / "external").exists())
+        self.assertFalse((code / "src").exists())
+        self.assertFalse((code / "patches").exists())
+        self.assertNotIn("../../external", (task / "environment/Dockerfile").read_text())
+        self.assertEqual(row, original)
+        plan = json.loads((task / "tests" / PLAN_NAME).read_text())
+        self.assertIn({"source": "../../external", "target": "/code/external", "read_only": True},
+                      plan["services"][0]["source_mounts"])
+
+    def test_legacy_external_mount_is_narrow_and_heavy_only(self):
+        row, _, _ = self.heavy_row()
+        compose = yaml.safe_load(row["harness"]["docker-compose.yml"])
+        for declaration in ("../../external:/code/external", "../../external/:/code/external/:rw",
+                            "../../external:/code/external:ro"):
+            with self.subTest(declaration=declaration):
+                compose["services"]["check"]["volumes"] = [declaration]
+                row["harness"]["docker-compose.yml"] = yaml.safe_dump(compose)
+                extract_verifier_plan(row["harness"], heavy=True)
+                with self.assertRaisesRegex(ValueError, "Unsupported Compose volume mapping"):
+                    extract_verifier_plan(row["harness"], heavy=False)
+        for declaration in ("../../private:/code/external:ro", "../../../external:/code/external:ro",
+                            "../../external:/code/other:ro", "../../external:/outside:ro",
+                            "../../external:/code/external:ro,z", "../../external:/code/external:rw:extra",
+                            "/host/external:/code/external:ro", "../../external:/code/external/../src:ro"):
+            with self.subTest(declaration=declaration):
+                compose["services"]["check"]["volumes"] = [declaration]
+                row["harness"]["docker-compose.yml"] = yaml.safe_dump(compose)
+                self.write_dataset([row])
+                destination = self.root / "rejected-mount"
+                with self.assertRaisesRegex(ValueError, "Unsupported Compose volume mapping"):
                     convert_dataset(self.dataset, destination)
                 self.assertFalse(destination.exists())
 

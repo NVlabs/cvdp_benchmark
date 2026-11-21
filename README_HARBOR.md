@@ -63,6 +63,11 @@ resolve inside the exported workspace; sibling docs must contain no symlinks.
 Unsafe links and conflicting docs are rejected.
 
 The public heavy workspace is `/code`, including any project-owned `src/`.
+Heavy harnesses may declare the legacy `../../external:/code/external` mount,
+including trailing slashes and `:ro` or `:rw`. Native execution removes this
+declaration and supplies the prepared repository at `/code`; Harbor follows
+that behavior. It does not read the declared host source or create an additional
+`/code/external` alias. Other custom mounts remain unsupported.
 Hidden verifier files appear at `/src` and initial scratch files at `/rundir`
 only when verification starts. Commands and public paths keep these native
 absolute paths; the verifier runs in `/rundir`, with HOME and cache there.

@@ -303,7 +303,11 @@ def _validate_volumes(volumes: Any, *, heavy: bool = False) -> list[dict]:
     standard |= {("./src", "/src"), ("./rundir", "/rundir")}
     if heavy:
         # Native replaces Compose /code mounts with the complete repository.
-        standard |= {("./external", "/code"), (".", "/code")}
+        # Some wrapper harnesses also declare this legacy nested external
+        # mount. Repository.restore_files removes it before native execution;
+        # accept the declaration without resolving or mounting its host source.
+        standard |= {("./external", "/code"), (".", "/code"),
+                     ("../../external", "/code/external")}
     mounts = []
     for volume in volumes:
         fields = volume.split(":") if isinstance(volume, str) else []
