@@ -4,6 +4,8 @@ The CVDP Benchmark is a framework for evaluating LLM and agent solutions on hard
 
 ## Front Matter
 
+**Infrastructure v1.2.0**: See the [changelog](CHANGELOG.md) for runner fixes, experimental Harbor support, and the Codex CLI adapter. The Hugging Face v1.1.0 datasets remain unchanged; record runner and dataset versions separately.
+
 **Dataset**: The CVDP Benchmark dataset is available on Hugging Face at [🤗 nvidia/cvdp-benchmark-dataset](https://huggingface.co/datasets/nvidia/cvdp-benchmark-dataset).
 
 **Paper**: For detailed methodology and evaluation results, see our arXiv preprint: [Comprehensive Verilog Design Problems: A Next-Generation Benchmark Dataset for Evaluating Large Language Models and Agents on RTL Design and Verification](https://arxiv.org/abs/2506.14074).
@@ -32,19 +34,19 @@ The CVDP Benchmark is a framework for evaluating LLM and agent solutions on hard
 
 ### Build the Open-Source Simulation Image
 
-CVDP v1.1.0 uses a dedicated open-source simulation image for non-commercial simulation tasks. Build it once after cloning the repository or pulling the v1.1.0 tooling updates:
+The v1.2.0 runner retains the dedicated open-source simulation image introduced in v1.1.0 for non-commercial simulation tasks. Build it once after cloning the repository:
 
 ```bash
 docker build -f docker/Dockerfile.sim -t nvidia/cvdp-sim:v1.0.0 .
 ```
 
-This image provides the default `OSS_SIM_IMAGE` environment used by dataset harnesses via `__OSS_SIM_IMAGE__`. CVDP v1.1.0 no longer uses the legacy third-party simulation images for this default open-source simulation flow. The build includes cocotb 2.0.1, pytest 8.3.2, Icarus Verilog v13_0, Yosys yosys-0.40, and Verilator v5.038. If you tag the image differently, set the matching value in `.env`:
+This image provides the default `OSS_SIM_IMAGE` environment used by dataset harnesses via `__OSS_SIM_IMAGE__`. Since v1.1.0, CVDP uses this image in place of the legacy third-party simulation images for the default open-source simulation flow. The build includes cocotb 2.0.1, pytest 8.3.2, Icarus Verilog v13_0, Yosys yosys-0.40, and Verilator v5.038. If you tag the image differently, set the matching value in `.env`:
 
 ```bash
 OSS_SIM_IMAGE=nvidia/cvdp-sim:v1.0.0
 ```
 
-Open-source place-and-route tasks still use the separate `OSS_PNR_IMAGE` setting, but in CVDP v1.1.0 its default points at the same `nvidia/cvdp-sim:v1.0.0` image:
+Open-source place-and-route tasks use the separate `OSS_PNR_IMAGE` setting, which defaults to the same `nvidia/cvdp-sim:v1.0.0` image:
 
 ```bash
 OSS_PNR_IMAGE=nvidia/cvdp-sim:v1.0.0

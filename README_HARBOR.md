@@ -5,6 +5,11 @@ trial outcomes into CVDP reports. It does not modify the input JSONL or the
 Hugging Face dataset. This is an opt-in experimental backend; the native runner
 remains the default.
 
+After upgrading the runner, regenerate task exports before starting new jobs.
+Existing task directories contain copied verifier templates and do not inherit
+fixes from the updated checkout. Keep prior job directories for result provenance
+and reimport.
+
 ## Installation and scope
 
 The runner uses `uvx --from harbor==0.1.44 harbor` in an isolated environment.

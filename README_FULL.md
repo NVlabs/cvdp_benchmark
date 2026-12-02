@@ -362,6 +362,12 @@ embedded sample report's own metadata.
 - Optional memory limits are applied to generated Docker Compose configuration.
   Record configured limits with evaluation results because resource limits can
   affect outcomes.
+- Converting copilot code-generation tasks to agentic mode includes the declared
+  output filenames in the prompt, without reference contents. This can change
+  generated file choices and scores; the runner does not rename `.v`/`.sv` files.
+- Heavy wrapper workspaces include public sibling docs and fail explicitly when
+  required repository preparation fails. The resulting context differs from
+  earlier incomplete workspaces and may affect agent scores.
 
 Use a fresh output prefix when evaluating changed prompts. Existing model
 `raw_result.json` files can be reused by the runner; regenerating a report does
@@ -517,6 +523,8 @@ Agents and harnesses share that prepared volume. Automatic cleanup and the
 generated create/destroy scripts check its ownership before deleting it;
 volumes from other runs are left intact. Use the generated scripts to replay
 a workspace, since its name is no longer derived from the datapoint ID alone.
+Run replay create/destroy scripts only after the originating benchmark exits,
+so they do not replace or remove a workspace still used by that run.
 
 ## Docker Memory Limits
 
