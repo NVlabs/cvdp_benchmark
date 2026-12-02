@@ -144,6 +144,36 @@ class HarborRunnerTest(unittest.TestCase):
                 self.run_silently(args)
         command.assert_called_once()
 
+    def test_default_launch_matches_optional_install_requirements(self):
+        requirements = Path(__file__).resolve().parents[1] / "requirements-harbor.txt"
+        pins = {line.strip() for line in requirements.read_text().splitlines()
+                if line.strip() and not line.startswith("#")}
+        args = self.args("--run-with-harbor", "--harbor-agent", "synthetic")
+        with patch.object(runner.subprocess, "run", side_effect=self.fake_harbor) as launch:
+            self.run_silently(args)
+        version_command, run_command = [call.args[0] for call in launch.call_args_list]
+        prefix = version_command[:-1]
+        self.assertEqual(prefix[0], "uvx")
+        self.assertEqual(prefix[-1], "harbor")
+        self.assertEqual(prefix[1:-1:2], ["--from", "--with"])
+        self.assertEqual(set(prefix[2:-1:2]), pins)
+        self.assertTrue(prefix[2].startswith("harbor=="))
+        self.assertTrue(prefix[4].startswith("daytona=="))
+        self.assertIn("daytona==0.121.0", pins)
+        self.assertEqual(version_command[-1], "--version")
+        self.assertEqual(run_command[:-3], prefix)
+        self.assertEqual(run_command[-3:-1], ["run", "--config"])
+
+    def test_explicit_executable_does_not_receive_installer_options(self):
+        executable = str(self.root / "isolated environment" / "bin" / "harbor")
+        args = self.args("--run-with-harbor", "--harbor-agent", "synthetic",
+                         "--harbor-executable", executable)
+        with patch.object(runner.subprocess, "run", side_effect=self.fake_harbor) as launch:
+            self.run_silently(args)
+        version_command, run_command = [call.args[0] for call in launch.call_args_list]
+        self.assertEqual(version_command, [executable, "--version"])
+        self.assertEqual(run_command[:-1], [executable, "run", "--config"])
+
     def test_cli_rejects_unsupported_modes_and_invalid_options(self):
         cases = [
             ("--run-with-harbor",),

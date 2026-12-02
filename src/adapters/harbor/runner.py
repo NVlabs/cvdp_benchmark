@@ -19,6 +19,9 @@ from src.config_manager import config
 from src.docker_resources import parse_memory_limit
 
 HARBOR_VERSION = "0.1.44"
+# Harbor eagerly imports Daytona's pre-2.x API even for local Docker jobs.
+# Keep this tested pair in sync with requirements-harbor.txt.
+DAYTONA_VERSION = "0.121.0"
 
 
 def add_harbor_arguments(parser):
@@ -176,7 +179,8 @@ def build_job_config(args, task_dirs, jobs_dir, job_name):
 def harbor_prefix(args):
     if args.harbor_executable:
         return [args.harbor_executable]
-    return ["uvx", "--from", f"harbor=={HARBOR_VERSION}", "harbor"]
+    return ["uvx", "--from", f"harbor=={HARBOR_VERSION}",
+            "--with", f"daytona=={DAYTONA_VERSION}", "harbor"]
 
 
 def require_harbor_version(command):

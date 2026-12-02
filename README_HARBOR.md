@@ -12,12 +12,33 @@ and reimport.
 
 ## Installation and scope
 
-The runner uses `uvx --from harbor==0.1.44 harbor` in an isolated environment.
+The runner uses
+`uvx --from harbor==0.1.44 --with daytona==0.121.0 harbor`
+in an isolated environment.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
 Harbor requires Python 3.12 or later. Do not install Harbor into the existing
-CVDP Python environment: its dependency requirements differ. For an existing
-isolated installation, pass `--harbor-executable /path/to/harbor`; the runner
-checks that it reports version `0.1.44` before starting a job.
+CVDP Python environment: its dependency requirements differ. Harbor 0.1.44 loads
+Daytona's pre-2.x API even for Docker jobs; the Daytona pin prevents fresh
+installs from selecting an incompatible SDK. This pins the tested Harbor/Daytona
+pair, not the complete transitive dependency tree.
+
+For a separately managed installation, run these commands from the repository
+root and select that environment's executable:
+
+```bash
+python3.12 -m venv /path/to/harbor-env
+/path/to/harbor-env/bin/python -m pip install -r requirements-harbor.txt
+python run_benchmark.py -f tasks.jsonl --run-with-harbor --harbor-agent nop \
+  --harbor-executable /path/to/harbor-env/bin/harbor -p work_harbor_nop
+```
+
+The same requirements command repairs an existing isolated environment that
+resolved an incompatible Daytona version. The runner checks Harbor's version
+before starting a job; it does not install or repair dependencies for an explicit
+`--harbor-executable`. A successful `harbor --version` alone does not establish
+dependency compatibility: use the synthetic live smoke test below to exercise
+job startup and verification. No Daytona credentials or service are needed for
+the local Docker backend.
 
 The adapter supports noncommercial binary code tasks in
 categories **cid002, cid003, cid004, cid005, cid007, and cid016**, from agentic

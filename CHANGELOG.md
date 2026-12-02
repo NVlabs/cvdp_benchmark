@@ -23,6 +23,9 @@ runner updates are listed separately.
 - Add pinned Ruff correctness checks and CI for the synthetic offline suite on
   Python 3.11/3.12. Formatting checks initially cover the new replay/preparation
   code; broader formatting and dataset harness linting remain separate work.
+- Pin the compatible Daytona SDK for Harbor 0.1.44 in both the default isolated
+  launcher and optional installation requirements. Fresh installs can start
+  local Docker jobs without importing the incompatible Daytona 2.x API.
 
 Hugging Face data and checked-in example datasets are unchanged. These are
 infrastructure fixes, not corrections to task specifications or graders.

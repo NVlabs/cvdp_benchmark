@@ -1,3 +1,5 @@
 # Optional CLI only. Install in an isolated environment, not the CVDP environment.
-# The runner defaults to: uvx --from harbor==0.1.44 harbor
+# Keep these pins in sync with src/adapters/harbor/runner.py.
 harbor==0.1.44
+# Harbor imports Daytona's pre-2.x API even when using local Docker.
+daytona==0.121.0

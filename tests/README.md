@@ -21,6 +21,10 @@ preparation modules and their tests. Expanding style rules or formatting older
 files is separate work; embedded dataset harnesses are outside this scope.
 GitHub Actions runs these checks on Python 3.11 and 3.12 with synthetic fixtures,
 read-only repository permissions, and no model credentials or private inputs.
+A separate Python 3.12 job installs `requirements-harbor.txt` into a fresh
+isolated environment, checks dependency consistency, and imports Harbor's job
+and environment factory. This catches dependency API failures hidden by
+`harbor --version`; it does not launch containers or call model APIs.
 
 The suite covers Git bundle handling, copilot prompt/writeback behavior,
 filename contracts for non-agentic tasks converted to agentic mode,
