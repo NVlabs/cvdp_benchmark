@@ -22,7 +22,7 @@ from src.constants import (
 import re
 from pathlib import Path
 import uuid
-from src.preparation import PreparationError, validate_files
+from src.preparation import PreparationError, normalize_harness_files, validate_files
 
 dotenv.load_dotenv()
 
@@ -1073,7 +1073,7 @@ class Repository:
 
         validate_files(self.context, f'{self.name}/{self.id} context', nullable=self.patches or ())
         if self.harness is not None:
-            validate_files(self.harness, f'{self.name}/{self.id} harness')
+            self.harness = normalize_harness_files(self.harness, f'{self.name}/{self.id} harness')
         self.create_issue_dirs(self.issue_path)
         self.restore_files(self.context, nullable=self.patches or ())
 
@@ -1148,7 +1148,7 @@ class AgenticRepository(Repository):
 
         validate_files(self.context, f'{self.name}/{self.id} context', nullable=self.patches or ())
         if self.harness is not None:
-            validate_files(self.harness, f'{self.name}/{self.id} harness')
+            self.harness = normalize_harness_files(self.harness, f'{self.name}/{self.id} harness')
         self.create_issue_dirs(self.issue_path)
 
         # For agentic heavy datapoints, restore minimal context (e.g., prompt.json)

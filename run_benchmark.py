@@ -333,6 +333,15 @@ if __name__ == "__main__":
 
     # Handle dataset transformation if needed
     if args.force_agentic or args.force_copilot:
+        # Check original references before conversion can turn a redacted empty
+        # replacement into a nonempty deletion diff (or a starter into output).
+        cached_report = args.regenerate_report and os.path.isfile(os.path.join(args.prefix, 'raw_result.json'))
+        if not (args.llm or args.answers or args.no_patch or cached_report):
+            from src.preparation import read_dataset, validate_golden_references
+            rows = read_dataset(filename)
+            selected = [rows[args.id]] if args.id else rows.values()
+            for row in selected:
+                validate_golden_references(row)
         # Create a temporary wrapper just for transformation
         transform_wrapper = wrapper.AgenticWrapper(
             filename=filename, 

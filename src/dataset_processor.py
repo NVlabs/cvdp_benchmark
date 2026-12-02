@@ -16,9 +16,9 @@ from .create_jsonl import create_jsonl
 import queue 
 from .model_helpers import ModelHelpers
 from .config_manager import config
-from .preparation import PreparationError, is_repository_task, read_dataset, validate_datapoint_files, validate_files
+from .preparation import PreparationError, is_repository_task, read_dataset, validate_datapoint_files, validate_files, validate_golden_references, validate_reference_files
 from .docker_resources import compose_file_args
-from .constants import CODE_COMPREHENSION_CATEGORIES, LLM_RETRY_COUNT_DEFAULT
+from .constants import CODE_COMPREHENSION_CATEGORIES, CODE_GEN_CATEGORIES, LLM_RETRY_COUNT_DEFAULT
 from dotenv import load_dotenv
 import shutil
 import subprocess
@@ -452,6 +452,8 @@ When generating files, return the file name in the correct place at the folder s
     def create_repo (self, id : str, model : OpenAI_Instance = None):
 
         validate_datapoint_files(self.context[id])
+        if self.golden and not self.disable_patch:
+            validate_golden_references(self.context[id])
         # Extract Context Information
         (harness, name, issue, patches) = self.extract_datapoint(id)
 
@@ -923,6 +925,8 @@ When generating files, return the file name in the correct place at the folder s
 
         for row in self.context.values():
             validate_datapoint_files(row)
+            if self.golden and not self.disable_patch:
+                validate_golden_references(row)
         
         executor = ParallelExecutor(num_workers=self.threads, phase_name="Preparation")
         executor.execute_parallel_simple(
@@ -1058,6 +1062,7 @@ class CopilotProcessor (DatasetProcessor):
         if self.golden:
 
             if not self.disable_patch:
+                validate_golden_references(context)
                 # ----------------------------------------
                 # - Patch Files
                 # ----------------------------------------
@@ -1876,7 +1881,10 @@ class AgenticProcessor (DatasetProcessor):
         if id in self.agent_results:
             return self.agent_results[id]
         else:
-            return self.result_context(int(name [-1]), context, self.context [id]['patch'])
+            if self.golden and not self.disable_patch:
+                validate_golden_references(self.context[id])
+            category = int(self.context[id]['categories'][0][3:])
+            return self.result_context(int(name [-1]), context, self.context [id]['patch'], require_reference=category in CODE_GEN_CATEGORIES)
 
     def _infer_agent_data_id_from_issue_path(self, issue_path):
         issue_id = os.path.basename(issue_path)
@@ -2650,7 +2658,7 @@ class AgenticProcessor (DatasetProcessor):
         )
         self._print_agent_summary()
 
-    def result_context (self, id = 0, context = {}, patch : dict = {}):
+    def result_context (self, id = 0, context = {}, patch : dict = {}, *, require_reference=True):
         """
         Process context and apply patches. For non-golden mode, 
         this now uses the pre-processed results from th_agent.
@@ -2658,7 +2666,9 @@ class AgenticProcessor (DatasetProcessor):
         result = context.copy()
         
         # Apply patches (for golden mode)
-        if self.golden and not self.disable_patch and patch:
+        if self.golden and not self.disable_patch:
+            if require_reference:
+                validate_reference_files(patch, 'Reference patch unavailable')
             for file, patches in patch.items():
                 if not isinstance(patches, str):
                     raise PreparationError(f'Reference patch unavailable for {file!r}; use candidate evaluation or --no-patch')
@@ -2809,6 +2819,8 @@ class AgenticProcessor (DatasetProcessor):
 
         validate_datapoint_files(self.context[id])
 
+        if self.golden and not self.disable_patch:
+            validate_golden_references(self.context[id])
         # 1) Unpack the datapoint
         (harness, name, issue, patches) = self.extract_datapoint(id)
         ctx = self.context[id]

@@ -6,6 +6,7 @@ import copy
 import difflib
 import os
 from .constants import CODE_COMPREHENSION_CATEGORIES
+from .preparation import references_withheld
 
 
 class DataTransformer:
@@ -77,6 +78,7 @@ class DataTransformer:
 
     def transform_datapoint_to_agentic(self, datapoint):
         """Transform a single datapoint from Copilot format to Agentic format."""
+        withheld = references_withheld(datapoint)
         # Create a deep copy to avoid modifying the original
         transformed = copy.deepcopy(datapoint)
         
@@ -140,6 +142,11 @@ class DataTransformer:
                 
                 # For each file in output context, create a proper patch
                 for file_path, modified_content in transformed['output']['context'].items():
+                    # Persist redaction through sidecars and later conversions.
+                    # Empty public placeholders must not become deletion diffs.
+                    if withheld or not isinstance(modified_content, str):
+                        transformed['patch'][file_path] = modified_content
+                        continue
                     # Get original content if it exists
                     original_content = transformed['input']['context'].get(file_path, '')
                     
@@ -214,6 +221,7 @@ class DataTransformer:
 
     def transform_datapoint_to_copilot(self, datapoint):
         """Transform a single datapoint from Agentic format to Copilot format."""
+        withheld = references_withheld(datapoint)
         # Create a deep copy to avoid modifying the original
         transformed = copy.deepcopy(datapoint)
         
@@ -261,6 +269,10 @@ class DataTransformer:
             for file_path, patch_content in transformed['patch'].items():
                 # Skip docs/subjective.txt as we've already handled it
                 if file_path == 'docs/subjective.txt':
+                    continue
+                # A withheld patch cannot supply a golden replacement file.
+                if withheld or not isinstance(patch_content, str):
+                    transformed['output']['context'][file_path] = patch_content
                     continue
                     
                 # Get original content from input.context
@@ -330,4 +342,4 @@ class DataTransformer:
         except Exception as e:
             # If anything fails, fall back to the original content
             print(f"Warning: Error applying patch for {file_path}: {str(e)}")
-            return original_content 
+            return original_content

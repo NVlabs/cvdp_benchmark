@@ -17,7 +17,15 @@ runner updates are listed separately.
   and write failures instead of silently creating empty files. Declared null
   output placeholders remain absent; withheld references are not needed for
   candidate evaluation. Golden mode requires reference text unless using
-  `--no-patch`. Failed sample processes stop aggregation of stale reports.
+  `--no-patch`: empty or all-blank code-generation reference maps are treated
+  as withheld, including before forced format conversion. Converted dataset
+  sidecars preserve withheld references; regenerate older sidecars from their
+  original datasets before golden evaluation. Individual empty
+  files in otherwise meaningful reference maps remain valid. Failed sample
+  processes stop aggregation of stale reports.
+- Omit absent generated Python bytecode caches when the corresponding Python
+  source is present in the harness. Missing required source files still fail
+  preparation; cache placeholders no longer abort heavy dataset batches.
 - Correct “helpful assistance” to “helpful assistant” in both system-prompt
   definitions. Use fresh response caches when comparing this runner revision.
 - Add pinned Ruff correctness checks and CI for the synthetic offline suite on
