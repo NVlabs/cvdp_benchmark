@@ -3,6 +3,7 @@
 
 from . import dataset_processor
 from . import report
+from .answers import replay_answers, reject_replay_cache
 import json
 from .llm_lib.model_factory import ModelFactory, load_custom_factory
 from .data_transformer import DataTransformer
@@ -41,6 +42,9 @@ class CopilotWrapper:
         self.model = self.factory.create_model(model_name=version, context=self.repo.folders, **kwargs)
         
     def benchmark(self, runs_file = None):
+        if runs_file is not None:
+            return replay_answers(self, runs_file)
+        reject_replay_cache(self.repo.prefix)
         if runs_file is None:
             self.repo.process_json()
             
@@ -54,23 +58,6 @@ class CopilotWrapper:
             self.repo.all_prepare(self.model)
             res = self.repo.all_run(self.model)
 
-        else:
-
-            with open (runs_file, 'r+') as runs_f:
-                runs = runs_f.readlines()
-
-            # Replicate repositories
-            for run in runs:
-
-                # From String to Dictionary
-                cxt = json.loads(run)
-                id  = list(cxt.keys())[0]
-                vlt = list(cxt.values())[0]
-
-                (obj, repo)         = self.repo.set_repo(id=id, context=vlt)
-                self.repo.runs [id] = {'obj' : obj, 'repo' : repo, 'input' : vlt ['input'], 'output' : vlt ['output']}
-
-            res = self.repo.all_run(self.model)
 
         # Create prefix directory if it doesn't exist
         os.makedirs(self.repo.prefix, exist_ok=True)
@@ -149,6 +136,9 @@ class AgenticWrapper (CopilotWrapper):
         self.transformer = DataTransformer()
 
     def benchmark(self, runs_file = None):
+        if runs_file is not None:
+            return replay_answers(self, runs_file)
+        reject_replay_cache(self.repo.prefix)
         if runs_file is None:
             self.repo.process_json()
             
@@ -161,9 +151,6 @@ class AgenticWrapper (CopilotWrapper):
             
             self.repo.all_prepare(self.model)
             res = self.repo.all_run(self.model)
-        else:
-            # Use the parent class implementation for runs_file case
-            return super().benchmark(runs_file)
 
         # Create prefix directory if it doesn't exist
         os.makedirs(self.repo.prefix, exist_ok=True)

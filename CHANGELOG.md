@@ -5,6 +5,28 @@ and linked infrastructure commits. Dataset-only changes are labeled separately.
 Historical dates are omitted where a release date is not recorded; unversioned
 runner updates are listed separately.
 
+## Unreleased — v1.2.1 infrastructure fixes
+
+- Repair legacy `--answers` replay: load metadata before preparation, restore
+  replacements deterministically, evaluate only supplied/selected tasks, and
+  persist selected-task results. Replay uses a fresh prefix and is identified
+  separately from golden evaluation and model generation. Malformed records
+  and unsupported heavy repository replay fail explicitly. See the
+  [file-map replay guide](LOCAL_INFERENCE_GUIDE.md#legacy-file-map-replay).
+- Validate required workspace files before grading and propagate preparation
+  and write failures instead of silently creating empty files. Declared null
+  output placeholders remain absent; withheld references are not needed for
+  candidate evaluation. Golden mode requires reference text unless using
+  `--no-patch`. Failed sample processes stop aggregation of stale reports.
+- Correct “helpful assistance” to “helpful assistant” in both system-prompt
+  definitions. Use fresh response caches when comparing this runner revision.
+- Add pinned Ruff correctness checks and CI for the synthetic offline suite on
+  Python 3.11/3.12. Formatting checks initially cover the new replay/preparation
+  code; broader formatting and dataset harness linting remain separate work.
+
+Hugging Face data and checked-in example datasets are unchanged. These are
+infrastructure fixes, not corrections to task specifications or graders.
+
 ## v1.2.0 (2026-12-02)
 
 v1.2.0 updates CVDP runner infrastructure,

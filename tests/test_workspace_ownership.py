@@ -14,6 +14,7 @@ import yaml
 from src import git_utils
 from src.dataset_processor import AgenticProcessor
 from src.repository import AgenticRepository, Repository
+from src.preparation import PreparationError
 
 
 class DockerVolumeState:
@@ -190,7 +191,7 @@ class WorkspaceOwnershipTests(unittest.TestCase):
         with patch("src.dataset_processor.config.get", return_value=None), \
              patch("src.dataset_processor.git_utils.get_git_manager", return_value=self.manager), \
              patch("atexit.register") as register:
-            with self.assertRaisesRegex(OSError, "synthetic harness failure"):
+            with self.assertRaisesRegex(PreparationError, "synthetic harness failure"):
                 processor.create_repo(datapoint)
         register.assert_called_once()
         cleanup, name = register.call_args.args

@@ -39,7 +39,7 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-f", "--filename", required=True, type=str,
                        help="Identify one file to run the harness evaluation.")
     parser.add_argument("-a", "--answers", type=str,
-                       help="Identify one file to have answers of the prompts.")
+                       help="Replay legacy input/output file maps from JSONL without generating answers; use a fresh output prefix.")
     parser.add_argument("-i", "--id", type=str,
                        help="Identify one ID to run the harness evaluation for a single issue.")
     
@@ -115,6 +115,21 @@ def add_validation_checks(args: argparse.Namespace) -> None:
     Raises:
         SystemExit: If validation fails
     """
+    if getattr(args, 'answers', None):
+        from .answers import preflight_answers
+        try:
+            preflight_answers(args)
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            print(f"Answers error: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
+    else:
+        from .answers import reject_replay_cache
+        try:
+            reject_replay_cache(args.prefix)
+        except ValueError as error:
+            print(f"Evaluation error: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
+
     # Validate global resource settings before dataset preparation or model calls.
     try:
         for setting in ("DOCKER_HARNESS_MEMORY_LIMIT", "DOCKER_AGENT_MEMORY_LIMIT"):

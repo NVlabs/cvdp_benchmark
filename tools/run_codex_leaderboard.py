@@ -388,7 +388,7 @@ def check_reports(prefix: Path, expected_ids: set[str]) -> None:
 
 def load_environment() -> dict[str, str]:
     """Load the repository .env with the runner's environment precedence."""
-    from src.config_manager import config  # noqa: F401; initializes .env
+    from src.config_manager import config  # noqa: F401  # initializes .env
 
     return os.environ.copy()
 

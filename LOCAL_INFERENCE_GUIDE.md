@@ -4,6 +4,52 @@ This guide explains how to use the local inference feature for running CVDP benc
 
 ## Overview
 
+For saved text completions, use `local_export` / `local_import` as described
+below. The legacy `--answers` option instead replays complete file maps saved
+in `prompt_response.jsonl`; these formats are different.
+
+## Legacy file-map replay
+
+Each nonblank JSONL line contains exactly one dataset ID with `input` and
+`output` file mappings. `input` holds the starting files and `output` holds
+complete replacement contents, not unified diffs:
+
+```json
+{"cvdp_copilot_synthetic_0001": {"input": {"rtl/dut.sv": "original file text"}, "output": {"rtl/dut.sv": "replacement file text"}}}
+```
+
+```bash
+python run_benchmark.py -f dataset.jsonl --answers prompt_response.jsonl -p fresh_replay
+# Replay only one record from the file:
+python run_benchmark.py -f dataset.jsonl --answers prompt_response.jsonl \
+  --id cvdp_copilot_synthetic_0001 -p fresh_single_replay
+```
+
+Replay loads task metadata and harnesses from `-f`, evaluates only the supplied
+IDs, and records `answers_replay` as the evaluation source with golden mode
+disabled. It does not generate responses or invoke an agent. Objective tasks
+with a Docker Compose harness do not create a model client; comprehension or other
+subjective scoring can still require its configured evaluator. Read-only answer
+files are supported. `--llm` and `--model`
+are unnecessary; when supplied, they do not generate responses or change the
+replay source label.
+
+Use a fresh output prefix: cached reports and existing task workspaces are
+rejected. Duplicate/unknown IDs, invalid file maps, and a missing selected ID
+are rejected before execution. `--answers` cannot be combined with agent
+execution, dataset transformations, refinement, `--no-patch`, report-only
+regeneration, or the local-inference completion-file option.
+
+Legacy file maps support standard copilot and agentic tasks. They cannot
+reconstruct a heavy Git repository or its edits, so heavy replay is rejected.
+Older answer files may already contain the original text instead of a
+replacement because of the former nondeterministic writer; upgrading cannot
+recover lost candidate text. Regenerate such files from the original candidate.
+Preparation-time records also do not capture later agent edits; supply the
+actual final file maps when replaying agent-generated candidates.
+
+## Completion export/import
+
 The local inference feature provides a two-step process for non-agentic evaluation:
 
 1. **Export Phase**: Generate a JSONL file containing all unique prompts with problem IDs
@@ -143,4 +189,4 @@ Runs full evaluation using the same harnesses and metrics as normal runs.
 ### Multi-Sampling Behavior
 - Each sample (sample_1, sample_2, etc.) automatically uses a different completion
 - Selection is based on sample index: sample_1 uses 1st completion, sample_2 uses 2nd, etc.
-- **Error if insufficient completions**: If you run more samples than provided completions, the system will fail with a clear error message 
+- **Error if insufficient completions**: If you run more samples than provided completions, the system will fail with a clear error message

@@ -254,7 +254,7 @@ def _scan_for_eda_template_variables(dataset_file: str) -> bool:
         return False
 
 
-def validate_commercial_eda_setup(dataset_file: str) -> Dict[str, Any]:
+def validate_commercial_eda_setup(dataset_file: str, *, task_ids=None) -> Dict[str, Any]:
     """
     Validate commercial EDA tool setup for a given dataset.
     
@@ -286,7 +286,13 @@ def validate_commercial_eda_setup(dataset_file: str) -> Dict[str, Any]:
     }
     
     # Check if commercial EDA tools are required for this dataset
-    if not requires_commercial_eda_tools(dataset_file):
+    if task_ids is None:
+        required = requires_commercial_eda_tools(dataset_file)
+    else:
+        from .preparation import read_dataset
+        rows = read_dataset(dataset_file)
+        required = any(datapoint_requires_eda_license(rows[identifier]) for identifier in task_ids)
+    if not required:
         result['required'] = False
         logger.debug("Dataset does not require commercial EDA tool support")
         return result
@@ -458,4 +464,4 @@ def remove_license_network(network_name: str) -> bool:
             
     except Exception as e:
         logger.error(f"Error removing auto-created license network '{network_name}': {e}")
-        return False 
+        return False

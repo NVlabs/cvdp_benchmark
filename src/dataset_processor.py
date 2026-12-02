@@ -16,6 +16,7 @@ from .create_jsonl import create_jsonl
 import queue 
 from .model_helpers import ModelHelpers
 from .config_manager import config
+from .preparation import PreparationError, is_repository_task, read_dataset, validate_datapoint_files, validate_files
 from .docker_resources import compose_file_args
 from .constants import CODE_COMPREHENSION_CATEGORIES, LLM_RETRY_COUNT_DEFAULT
 from dotenv import load_dotenv
@@ -149,7 +150,7 @@ class DatasetProcessor():
         # Initialize subjective scoring configuration
         self._init_subjective_scoring()
 
-        self.folders = """You are a helpful assistance.
+        self.folders = """You are a helpful assistant.
 Consider that you have a folder structure like the following:\n
     - rtl/*   : Contains files which are RTL code.
     - verif/* : Contains files which are used to verify the correctness of the RTL code.
@@ -375,20 +376,7 @@ When generating files, return the file name in the correct place at the folder s
         if filename is None:
             filename = self.filename
 
-        with open(filename, 'r') as file:
-            content = file.readlines()
-
-        contexts = []
-
-        # Process each line
-        for line in content:
-            contexts.append(json.loads(line))
-        
-        self.context = {}
-
-        # - Update Context Per ID
-        for context in contexts:
-            self.context[ context['id'] ] = context
+        self.context = read_dataset(filename)
 
     # ----------------------------------------
     # - Restore File after Patch
@@ -440,7 +428,9 @@ When generating files, return the file name in the correct place at the folder s
         datapoint = self.context.get(id, {})
         requires_eda_license = commercial_eda.datapoint_requires_eda_license(datapoint)
         
-        repo = repository.Repository(name, issue, self.files [id], harness['files'] if harness and 'files' in harness else harness, patches, host=self.host, sbj_llm_model=self.sbj_llm_model, network_name=getattr(self, 'network_name', None), manage_network=getattr(self, 'manage_network', True), requires_eda_license=requires_eda_license)
+        category = int(datapoint['categories'][0][3:])
+        judge = self.sbj_llm_model if category in CODE_COMPREHENSION_CATEGORIES else None
+        repo = repository.Repository(name, issue, self.files [id], harness['files'] if harness and 'files' in harness else harness, patches, host=self.host, sbj_llm_model=judge, network_name=getattr(self, 'network_name', None), manage_network=getattr(self, 'manage_network', True), requires_eda_license=requires_eda_license)
         
         # Network configuration is now passed during construction, no need to set it after
         
@@ -461,6 +451,7 @@ When generating files, return the file name in the correct place at the folder s
 
     def create_repo (self, id : str, model : OpenAI_Instance = None):
 
+        validate_datapoint_files(self.context[id])
         # Extract Context Information
         (harness, name, issue, patches) = self.extract_datapoint(id)
 
@@ -474,20 +465,16 @@ When generating files, return the file name in the correct place at the folder s
     # - Repository From Context Dictionary
     # ----------------------------------------
 
-    def set_repo (self, id : str, context = {}):
-
-        # Extract Context Information
-        (harness, name, issue, _) = self.extract_datapoint(id)
-
-        if not id in self.files:
-            print(f"Recreating harness environment for datapoint: {name}_{str(issue).zfill(4)}")
-            self.files [id] = context ['input']
-
-            # Replicate Results
-            for file, content in context ['output'].items():
-                self.files [file] = content
-
-        return self.create_repository(id, harness, name, issue)
+    def set_repo(self, id: str, context):
+        """Restore complete replacement files without mutating source records."""
+        if is_repository_task(self.context[id]):
+            raise ValueError('Heavy repository replay is unsupported by --answers')
+        validate_datapoint_files(self.context[id])
+        harness, name, issue, patches = self.extract_datapoint(id)
+        validate_files(context['input'], f'{id} replay input', nullable=patches)
+        validate_files(context['output'], f'{id} replay output')
+        self.files[id] = {**context['input'], **context['output']}
+        return self.create_repository(id, harness, name, issue, patches)
 
     # ----------------------------------------
     # - Harness Execution per ID
@@ -827,7 +814,8 @@ When generating files, return the file name in the correct place at the folder s
             (_, obj, repo) = self.prepare(issue = id, model = model)
 
             output = self.files.get(id, {})
-            diff   = dict(set(output.items()) ^ set(input.items()))
+            diff = {name: content for name, content in output.items()
+                    if name not in input or content != input[name]}
 
             self.runs [id] = {
                 'obj' : obj,
@@ -847,7 +835,8 @@ When generating files, return the file name in the correct place at the folder s
                 'repo': None,
                 'input': {},
                 'output': {},
-                'error_msg': "th_prepare: " + error_msg
+                'error_msg': "th_prepare: " + error_msg,
+                'preparation_error': isinstance(e, PreparationError),
             }
             
             # If this is not our expected error type, log it for debugging
@@ -931,6 +920,9 @@ When generating files, return the file name in the correct place at the folder s
 
     def all_prepare(self, model : OpenAI_Instance = None):
         from .parallel_executor import ParallelExecutor
+
+        for row in self.context.values():
+            validate_datapoint_files(row)
         
         executor = ParallelExecutor(num_workers=self.threads, phase_name="Preparation")
         executor.execute_parallel_simple(
@@ -939,6 +931,7 @@ When generating files, return the file name in the correct place at the folder s
             task_args=[model]
         )
 
+        self.check_preparation_errors()
         print("Writing preparation results...")
         content = {key: value for key, value in self.runs.items()}
         jsonl   = []
@@ -957,6 +950,14 @@ When generating files, return the file name in the correct place at the folder s
         
         # Write Prepared JSONL in prefix directory
         create_jsonl(os.path.join(self.prefix, 'prompt_response.jsonl'), jsonl)
+
+    def check_preparation_errors(self):
+        for identifier in self.context:
+            run = self.runs.get(identifier)
+            if run is None:
+                raise PreparationError(f'{identifier}: preparation did not finish; no scores produced')
+            if run.get('preparation_error'):
+                raise PreparationError(f"{identifier}: {run['error_msg']}")
 
     def run(self, id : str = "", obj : bool = False, repo : repository.Repository = None, model : OpenAI_Instance = None):
 
@@ -986,6 +987,7 @@ When generating files, return the file name in the correct place at the folder s
         # Verify preparation is complete
         if not self.runs:
             raise RuntimeError("Cannot start execution phase: Preparation phase has not been completed")
+        self.check_preparation_errors()
             
         # Check if any tasks failed during preparation
         failed_prep = [id for id, run in self.runs.items() if 'error_msg' in run]
@@ -1066,6 +1068,8 @@ class CopilotProcessor (DatasetProcessor):
                     for file in context ['output']['context'].keys():
 
                         patches = context ['output']['context'][ file ]
+                        if not isinstance(patches, str):
+                            raise PreparationError(f'{id}: reference contents unavailable for {file!r}; use candidate evaluation or --no-patch')
                         result [file] = patches
                                         
                 # ----------------------------------------
@@ -1141,14 +1145,12 @@ class CopilotProcessor (DatasetProcessor):
             try:
                 os.makedirs(issue_dir, exist_ok=True)
                 os.makedirs(folders['prompts'], exist_ok=True)
-            except Exception as e:
-                logging.error(f"Failed to create directories for {id}: {str(e)}")
-                raise
+            except OSError as error:
+                raise PreparationError(f'{id}: cannot create prompt directory: {error}') from error
 
             llm_retry_count = LLM_RETRY_COUNT
             while 1:
                 logfile = os.path.join(issue_dir, "prompts", f"{issue}.md")
-                os.makedirs(os.path.dirname(logfile), exist_ok=True)
                 print(f"Requesting valid response to model...")
 
                 try:
@@ -1821,28 +1823,7 @@ class AgenticProcessor (DatasetProcessor):
         self.include_harness = False
         self._agent_label_cache = {}
 
-        # Ensure patch_image Docker image exists for agentic heavy processing
-        result = subprocess.run(["docker", "images", "-q", "patch_image"],
-                                capture_output=True,
-                                text=True
-        )
-
-        if not result.stdout.strip():
-
-            # Ensure prefix directory exists
-            os.makedirs(self.prefix, exist_ok=True)
-            dockerfile = os.path.join(self.prefix, "Dockerfile.patch_image")
-
-            print(f"[INFO] Docker image 'patch_image' not found, building it...")
-            with open(dockerfile, "w") as f:
-                f.write("FROM ubuntu:22.04\nRUN apt update && apt install -y git")
-
-            # Build image
-            subprocess.run(["docker", "build", "-t", "patch_image", "-f", dockerfile, "."],
-                            check=True)
-
-        else:
-            print(f"[INFO] Docker image 'patch_image' already exists...")
+        # Heavy repository preparation ensures patch_image lazily via GitRepositoryManager.
 
     # ----------------------------------------
     # - Process JSON File
@@ -2679,7 +2660,9 @@ class AgenticProcessor (DatasetProcessor):
         # Apply patches (for golden mode)
         if self.golden and not self.disable_patch and patch:
             for file, patches in patch.items():
-                result[file] = self.apply_patch(patches, context.get(file, ''))
+                if not isinstance(patches, str):
+                    raise PreparationError(f'Reference patch unavailable for {file!r}; use candidate evaluation or --no-patch')
+                result[file] = self.apply_patch(patches, context.get(file) or '')
         # assert(False)
 
         return result
@@ -2824,6 +2807,8 @@ class AgenticProcessor (DatasetProcessor):
         JSON‐dump logic if no git info is present.
         """
 
+        validate_datapoint_files(self.context[id])
+
         # 1) Unpack the datapoint
         (harness, name, issue, patches) = self.extract_datapoint(id)
         ctx = self.context[id]
@@ -2849,63 +2834,67 @@ class AgenticProcessor (DatasetProcessor):
         if repo_url and commit_sha:
             print(f"[DEBUG:create_repo-Agentic] Starting datapoint preparation for id={id}")
 
-            # Use GitRepositoryManager for consistent volume management
-            git_manager = git_utils.get_git_manager(self.prefix)
-            volume_name = git_utils.new_workspace_volume_name(id)
-            
-            # Apply reference patches only for golden runs. Agent runs must
-            # start from the unmodified context even when using a
-            # with_solutions dataset file.
+            # Withheld reference patches must never turn a golden run into an
+            # unmodified checkout. Candidate and no-patch runs need no references.
             patches = ctx.get('patch', {}) if self.golden and not self.disable_patch else {}
-            
-            # CVDP wrapper repos expose external/ and sibling public docs/.
-            # GitRepositoryManager adds docs/ without exposing other wrapper files.
-            # _ext_ repos (e.g. cvdp_agentic_heavy_ext_cheriot-ibex) ARE the external code
-            # at the repo root — no external/ subdirectory exists in them.
-            root_dir = (
-                "external"
-                if ('cvdp_' in repo_url or 'cvdp-' in repo_url) and '_ext_' not in repo_url
-                else None
-            )
-            
-            # Create the git workspace using the consolidated approach
-            success = git_manager.create_volume_with_checkout(
-                repo_url=repo_url,
-                commit_hash=commit_sha,
-                volume_name=volume_name,
-                patches=patches,
-                root_dir=root_dir
-            )
-            
-            if not success:
-                raise RuntimeError(
-                    f"Failed to prepare requested git workspace for {id} "
-                    f"from {repo_url!r} at commit {commit_sha!r}. "
-                    "Check repository/commit access, Docker availability, and "
-                    "external/docs path conflicts. JSON-context fallback is "
-                    "disabled for git-backed datapoints."
-                )
-            else:
-                # Register as soon as preparation succeeds, including when later
-                # harness/script preparation raises an exception.
-                import atexit
-                atexit.register(git_manager.cleanup_volume, volume_name)
-                (_, repo) = self.create_repository(id, harness, name, issue, {})
-                repo.volume_name = volume_name
-                repo.volume_owner = git_manager.volume_owners[volume_name]
+            validate_files(patches, f'{id} reference patches')
 
-                # Create workspace volume script for context heavy datapoints
-                if 'agentic_heavy' in id:
-                    # Create script in the same directory as other scripts (issue_path)
-                    repo.create_workspace_volume_script(
-                        docker_dir=repo.issue_path,
-                        repo_url=repo_url,
-                        commit_hash=commit_sha,
-                        patches=patches,
-                        root_dir=root_dir
+            try:
+                # Use GitRepositoryManager for consistent volume management
+                git_manager = git_utils.get_git_manager(self.prefix)
+                volume_name = git_utils.new_workspace_volume_name(id)
+
+                # CVDP wrapper repos expose external/ and sibling public docs/.
+                # GitRepositoryManager adds docs/ without exposing other wrapper files.
+                # _ext_ repos (e.g. cvdp_agentic_heavy_ext_cheriot-ibex) ARE the external code
+                # at the repo root — no external/ subdirectory exists in them.
+                root_dir = (
+                    "external"
+                    if ('cvdp_' in repo_url or 'cvdp-' in repo_url) and '_ext_' not in repo_url
+                    else None
+                )
+            
+                # Create the git workspace using the consolidated approach
+                success = git_manager.create_volume_with_checkout(
+                    repo_url=repo_url,
+                    commit_hash=commit_sha,
+                    volume_name=volume_name,
+                    patches=patches,
+                    root_dir=root_dir
+                )
+
+                if not success:
+                    raise PreparationError(
+                        f"Failed to prepare requested git workspace for {id} "
+                        f"from {repo_url!r} at commit {commit_sha!r}. "
+                        "Check repository/commit access, Docker availability, and "
+                        "external/docs path conflicts. JSON-context fallback is "
+                        "disabled for git-backed datapoints."
                     )
+                else:
+                    # Register as soon as preparation succeeds, including when later
+                    # harness/script preparation raises an exception.
+                    import atexit
+                    atexit.register(git_manager.cleanup_volume, volume_name)
+                    (_, repo) = self.create_repository(id, harness, name, issue, {})
+                    repo.volume_name = volume_name
+                    repo.volume_owner = git_manager.volume_owners[volume_name]
+
+                    # Create workspace volume script for context heavy datapoints
+                    if 'agentic_heavy' in id:
+                        # Create script in the same directory as other scripts (issue_path)
+                        repo.create_workspace_volume_script(
+                            docker_dir=repo.issue_path,
+                            repo_url=repo_url,
+                            commit_hash=commit_sha,
+                            patches=patches,
+                            root_dir=root_dir
+                        )
                 
-                return (True, repo)
+                    return (True, repo)
+
+            except (OSError, RuntimeError) as error:
+                raise PreparationError(f"{id}: repository workspace preparation failed: {error}") from error
 
         else:
             # 5) Fallback: original JSON‐dump into self.files[id]

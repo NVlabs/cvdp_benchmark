@@ -20,6 +20,9 @@ from src.constants import (
     BLEU_SCORING_CATEGORIES
 )
 import re
+from pathlib import Path
+import uuid
+from src.preparation import PreparationError, validate_files
 
 dotenv.load_dotenv()
 
@@ -192,9 +195,10 @@ class Repository:
     # ----------------------------------------
 
     def safely_create_dir(self, path):
-
-        if not os.path.exists(path):
-            os.makedirs(path)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as error:
+            raise PreparationError(f'{self.name}/{self.id}: cannot create directory {path!r}: {error}') from error
 
     def create_folders(self, path):
 
@@ -206,27 +210,48 @@ class Repository:
         self.safely_create_dir(f"{path}/rundir")
 
     def write_file(self, filename, content):
-
-        file = os.path.join(self.name, filename)
-        dir  = os.path.dirname(file)
-
-        if not os.path.exists(dir):
-            os.makedirs(dir)
-
+        validate_files({filename: content}, f'{self.name}/{self.id}')
+        target = Path(self.name) / filename
+        temporary = None
         try:
-            with open(f"{file}", 'w+', encoding="utf-8") as file:
-                file.write(content)
-
-        except:
-            print(f"Failed to write file: {filename}")
+            if not target.resolve().is_relative_to(Path(self.name).resolve()):
+                raise PreparationError(f'{self.name}/{self.id}: file escapes workspace: {filename!r}')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            candidate = target.parent / f'.{target.name}.{uuid.uuid4().hex}.tmp'
+            existing_mode = target.stat().st_mode & 0o777 if target.exists() else None
+            descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                                 existing_mode if existing_mode is not None else 0o666)
+            temporary = candidate
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+                if existing_mode is not None:
+                    os.fchmod(stream.fileno(), existing_mode)
+                stream.write(content)
+            os.replace(temporary, target)
+        except (OSError, UnicodeError) as error:
+            raise PreparationError(f'{self.name}/{self.id}: cannot write {filename!r}: {error}') from error
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError as error:
+                    raise PreparationError(f'{self.name}/{self.id}: cannot clean temporary write for {filename!r}: {error}') from error
 
     # ----------------------------------------
     # - Restore Harness Context
     # ----------------------------------------
 
-    def restore_files(self, files):
+    def restore_files(self, files, *, nullable=()):
+
+        validate_files(files, f'{self.name}/{self.id}', nullable=nullable)
+        for file, content in files.items():
+            if content is None:
+                target = Path(self.name) / 'harness' / str(self.id) / file
+                if target.exists() or target.is_symlink():
+                    raise PreparationError(f'{self.name}/{self.id}: absent output {file!r} has stale workspace contents; use a fresh prefix')
 
         for file, content in files.items():
+            if content is None:
+                continue
 
             # Apply centralized template substitution for EDA infrastructure
             content = apply_template_substitution(content)
@@ -275,12 +300,7 @@ class Repository:
             self.write_file(f"harness/{self.id}/{file}", content)
 
     def try_create_dir(self, path):
-
-        try:
-            os.makedirs(path, exist_ok=True)
-
-        except:
-            print(f"Failed to create {path}.")
+        self.safely_create_dir(path)
 
     def create_issue_dirs(self, issue_path):
 
@@ -1051,8 +1071,11 @@ class Repository:
         # - Create Context
         # ----------------------------------------
 
+        validate_files(self.context, f'{self.name}/{self.id} context', nullable=self.patches or ())
+        if self.harness is not None:
+            validate_files(self.harness, f'{self.name}/{self.id} harness')
         self.create_issue_dirs(self.issue_path)
-        self.restore_files(self.context)
+        self.restore_files(self.context, nullable=self.patches or ())
 
         # ----------------------------------------
         # - Create Harness Context
@@ -1123,11 +1146,14 @@ class AgenticRepository(Repository):
         self.issue_path = os.path.join(f"{self.name}", "harness", f"{self.id}")
         self.report_path = os.path.join(f"{self.name}", "reports")
 
+        validate_files(self.context, f'{self.name}/{self.id} context', nullable=self.patches or ())
+        if self.harness is not None:
+            validate_files(self.harness, f'{self.name}/{self.id} harness')
         self.create_issue_dirs(self.issue_path)
-        
+
         # For agentic heavy datapoints, restore minimal context (e.g., prompt.json)
         if self.context:
-            self.restore_files(self.context)
+            self.restore_files(self.context, nullable=self.patches or ())
 
         if self.harness:
             self.restore_files(self.harness)

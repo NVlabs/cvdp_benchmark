@@ -1,0 +1,8 @@
+# Start with correctness checks that pass on existing infrastructure. Expand the
+# rule set independently from functional fixes; dataset-embedded code is separate.
+target-version = "py311"
+include = ["run_benchmark.py", "run_samples.py", "src/**/*.py", "tests/**/*.py", "tools/**/*.py"]
+extend-exclude = ["example_dataset", "cvdp_env", ".venv", "work", "work_*", "build", "dist"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

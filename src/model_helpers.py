@@ -24,7 +24,7 @@ class ModelHelpers:
             folders: Base context for system prompts
             schema: Default schema to use for responses
         """
-        self.folders = folders or """You are a helpful assistance.
+        self.folders = folders or """You are a helpful assistant.
 Consider that you have a folder structure like the following:\n
     - rtl/*   : Contains files which are RTL code.
     - verif/* : Contains files which are used to verify the correctness of the RTL code.
@@ -217,4 +217,4 @@ When generating files, return the file name in the correct place at the folder s
             # If regex or other processing fails, return original content
             pass
             
-        return content 
+        return content

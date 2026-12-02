@@ -17,6 +17,7 @@ from unittest.mock import Mock, patch
 from src.dataset_processor import AgenticProcessor
 from src.git_utils import GitRepositoryManager, workspace_copy_command
 from src.repository import Repository
+from src.preparation import PreparationError
 
 
 # Execute only the host-local checkout/copy portion of the production commands.
@@ -201,7 +202,7 @@ class HeavyWorkspaceDocumentationTests(unittest.TestCase):
                     manager.create_volume_with_checkout.return_value = False
                     with patch("src.dataset_processor.git_utils.get_git_manager", return_value=manager), \
                          patch("src.dataset_processor.config.get", return_value=None):
-                        with self.assertRaises(RuntimeError) as raised:
+                        with self.assertRaises(PreparationError) as raised:
                             processor.create_repo(datapoint)
                     message = str(raised.exception)
                     self.assertIn("Failed to prepare requested git workspace", message)

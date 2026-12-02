@@ -16,6 +16,7 @@
 # limitations under the License. 
 
 import argparse
+from src.answers import replay_answers, reject_replay_cache
 from src import report
 from src import wrapper
 import json
@@ -42,15 +43,16 @@ def detect_dataset_format(filename, force_agentic=False, force_copilot=False):
     if force_copilot:
         return False
         
-    with open(filename, 'r') as file:
-        content = file.readlines()
-    
-    data = json.loads(content[0])
+    from src.preparation import read_dataset
+    data = next(iter(read_dataset(filename).values()))
     id   = data['id'].split('_')[1]
     return id == 'agentic'
 
 class CopilotBenchmark(wrapper.CopilotWrapper):
     def benchmark(self, runs_file = None):
+        if runs_file is not None:
+            return replay_answers(self, runs_file)
+        reject_replay_cache(self.repo.prefix)
         raw_result_path = os.path.join(self.repo.prefix, "raw_result.json")
         report_path = os.path.join(self.repo.prefix, "report.json")
         
@@ -80,21 +82,6 @@ class CopilotBenchmark(wrapper.CopilotWrapper):
                 else:
                     # Run all tests
                     res = self.repo.all_run(self.model)
-            else:
-                with open (runs_file, 'r+') as runs_f:
-                    runs = runs_f.readlines()
-
-                # Replicate repositories
-                for run in runs:
-                    # From String to Dictionary
-                    cxt = json.loads(run)
-                    id  = list(cxt.keys())[0]
-                    vlt = list(cxt.values())[0]
-
-                    (obj, repo)         = self.repo.set_repo(id=id, context=vlt)
-                    self.repo.runs [id] = {'obj' : obj, 'repo' : repo, 'input' : vlt ['input'], 'output' : vlt ['output']}
-
-                res = self.repo.all_run(self.model)
 
             # Create prefix directory if it doesn't exist
             os.makedirs(self.repo.prefix, exist_ok=True)
@@ -112,6 +99,9 @@ class CopilotBenchmark(wrapper.CopilotWrapper):
 
     def execute_single(self, issue, runs_file=None):
         """Execute a single issue - similar to harness functionality."""
+        if runs_file is not None:
+            return replay_answers(self, runs_file, issue)
+        reject_replay_cache(self.repo.prefix)
         raw_result_path = os.path.join(self.repo.prefix, "raw_result.json")
         report_path = os.path.join(self.repo.prefix, "report.json")
         
@@ -201,25 +191,13 @@ class CopilotBenchmark(wrapper.CopilotWrapper):
                     f.write(json.dumps(all_results, indent=2))
             
             return result
-        else:
-            with open(runs_file, 'r+') as runs_f:
-                runs = runs_f.readlines()
-
-            # Replicate repositories
-            for run in runs:
-                # From String to Dictionary
-                cxt = json.loads(run)
-                id  = list(cxt.keys())[0]
-                vlt = list(cxt.values())[0]
-
-                (obj, repo) = self.repo.set_repo(id=id, context=vlt)
-                self.repo.runs[id] = {'obj': obj, 'repo': repo, 'input': vlt['input'], 'output': vlt['output']}
-
-            return self.repo.run(issue, self.repo.runs[issue]['obj'], self.repo.runs[issue]['repo'], self.model)
 
 class AgenticBenchmark(wrapper.AgenticWrapper):
     def execute_single(self, issue, runs_file=None):
         """Execute a single issue - similar to harness functionality for agentic mode."""
+        if runs_file is not None:
+            return replay_answers(self, runs_file, issue)
+        reject_replay_cache(self.repo.prefix)
         raw_result_path = os.path.join(self.repo.prefix, "raw_result.json")
         report_path = os.path.join(self.repo.prefix, "report.json")
         
@@ -310,21 +288,6 @@ class AgenticBenchmark(wrapper.AgenticWrapper):
                     f.write(json.dumps(all_results, indent=2))
             
             return result
-        else:
-            with open(runs_file, 'r+') as runs_f:
-                runs = runs_f.readlines()
-
-            # Replicate repositories
-            for run in runs:
-                # From String to Dictionary
-                cxt = json.loads(run)
-                id  = list(cxt.keys())[0]
-                vlt = list(cxt.values())[0]
-
-                (obj, repo) = self.repo.set_repo(id=id, context=vlt)
-                self.repo.runs[id] = {'obj': obj, 'repo': repo, 'input': vlt['input'], 'output': vlt['output']}
-
-            return self.repo.run(issue, self.repo.runs[issue]['obj'], self.repo.runs[issue]['repo'], self.model)
 
 def benchmark_main():
     """Main function for the benchmark module."""
@@ -373,7 +336,7 @@ if __name__ == "__main__":
         # Create a temporary wrapper just for transformation
         transform_wrapper = wrapper.AgenticWrapper(
             filename=filename, 
-            golden=(not args.llm), 
+            golden=(not args.llm and not args.answers),
             host=getattr(args, 'host', False), 
             prefix=args.prefix,
             force_agentic=args.force_agentic,
@@ -392,7 +355,11 @@ if __name__ == "__main__":
 
     # Validate commercial EDA tool setup
     from src import commercial_eda
-    eda_validation = commercial_eda.validate_commercial_eda_setup(filename)
+    if args.answers:
+        from src.answers import preflight_answers
+        eda_validation = commercial_eda.validate_commercial_eda_setup(filename, task_ids=preflight_answers(args))
+    else:
+        eda_validation = commercial_eda.validate_commercial_eda_setup(filename)
     commercial_eda.print_commercial_eda_info(eda_validation)
     
     # Exit if EDA tool validation failed
@@ -462,7 +429,7 @@ if __name__ == "__main__":
     # Add wrapper constructor arguments
     wrapper_args = {
         'filename': filename,
-        'golden': (not args.llm),
+        'golden': (not args.llm and not args.answers),
         'host': getattr(args, 'host', False),
         'prefix': args.prefix,
         'custom_factory_path': args.custom_factory,
@@ -502,7 +469,7 @@ if __name__ == "__main__":
     # Only create model if we're in LLM mode and either:
     # 1. Not using an agent (non-agentic mode), OR
     # 2. Subjective scoring is enabled (model needed for scoring)
-    if args.llm and (not args.agent):
+    if args.llm and not args.agent and not args.answers:
         # Use default model if none was specified
         model_to_use = args.model if args.model is not None else config.get("DEFAULT_MODEL")
         
@@ -528,8 +495,8 @@ if __name__ == "__main__":
                 
                 # Add execution information for single issue
                 if isinstance(exec_result, dict):
-                    model_agent_value = None
-                    if args.llm:
+                    model_agent_value = "answers_replay" if args.answers else None
+                    if args.llm and not args.answers:
                         if agentic and args.agent is not None:
                             model_agent_value = args.agent
                         else:
@@ -541,7 +508,7 @@ if __name__ == "__main__":
                     
                     # Update metadata with current run info
                     exec_result['metadata'].update({
-                        'golden_mode': (not args.llm),
+                        'golden_mode': (not args.llm and not args.answers),
                         'disable_patch': args.no_patch,
                         'model_agent': model_agent_value,
                         'force_agentic': args.force_agentic,
@@ -567,7 +534,7 @@ if __name__ == "__main__":
                         
                         # Create a report using all available results
                         rpt = report.Report(all_results, prefix=args.prefix, dataset_path=filename, 
-                                          golden_mode=(not args.llm), 
+                                          golden_mode=(not args.llm and not args.answers),
                                           disable_patch=args.no_patch,
                                           model_agent=model_agent_value,
                                           force_agentic=args.force_agentic,
@@ -605,9 +572,9 @@ if __name__ == "__main__":
                         res, 
                         prefix=args.prefix, 
                         dataset_path=filename, 
-                        golden_mode=(not args.llm), 
+                        golden_mode=(not args.llm and not args.answers),
                         disable_patch=args.no_patch, 
-                        model_agent=args.agent if args.agent else (args.model if args.model is not None else config.get("DEFAULT_MODEL")),
+                        model_agent="answers_replay" if args.answers else (args.agent if args.agent else (args.model if args.model is not None else config.get("DEFAULT_MODEL"))),
                         force_agentic=args.force_agentic,
                         force_agentic_include_golden=args.force_agentic_include_golden,
                         force_agentic_include_harness=args.force_agentic_include_harness,

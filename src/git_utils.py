@@ -11,6 +11,7 @@ This module provides functionality for:
 """
 
 import os
+from threading import Lock
 import subprocess
 import hashlib
 import time
@@ -211,6 +212,9 @@ fi
     )
 
 
+_PATCH_IMAGE_LOCK = Lock()
+
+
 class GitRepositoryManager:
     """
     Manages shared git repositories and Docker volumes for context-heavy agentic datapoints.
@@ -245,39 +249,39 @@ class GitRepositoryManager:
         Ensure the patch_image Docker image exists, building it if necessary.
         This image contains git and is used for repository operations.
         """
-        try:
-            result = subprocess.run(
-                ["docker", "images", "-q", "patch_image"],
-                capture_output=True,
-                text=True,
-                check=True
-            )
-            
-            if not result.stdout.strip():
-                print("[INFO] Docker image 'patch_image' not found, building it...")
-                
-                # Create temporary dockerfile
-                dockerfile_content = "FROM ubuntu:22.04\nRUN apt update && apt install -y git"
-                dockerfile_path = os.path.join(self.cache_dir, "Dockerfile.patch_image")
-                
-                with open(dockerfile_path, "w") as f:
-                    f.write(dockerfile_content)
-                
-                # Build image
-                subprocess.run(
-                    ["docker", "build", "-t", "patch_image", "-f", dockerfile_path, self.cache_dir],
-                    check=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True
+        with _PATCH_IMAGE_LOCK:
+            try:
+                result = subprocess.run(
+                    ["docker", "images", "-q", "patch_image"],
+                    capture_output=True,
+                    text=True,
+                    check=True
                 )
-                print("[INFO] Successfully built patch_image")
-            else:
-                print("[INFO] Docker image 'patch_image' already exists")
+            
+                if not result.stdout.strip():
+                    print("[INFO] Docker image 'patch_image' not found, building it...")
                 
-        except subprocess.CalledProcessError as e:
-            print(f"[WARNING] Failed to ensure patch_image exists: {e}")
-            # Continue anyway - the error will be caught when actually using the image
+                    # Create temporary dockerfile
+                    dockerfile_content = "FROM ubuntu:22.04\nRUN apt update && apt install -y git"
+                    dockerfile_path = os.path.join(self.cache_dir, "Dockerfile.patch_image")
+                
+                    with open(dockerfile_path, "w") as f:
+                        f.write(dockerfile_content)
+                
+                    # Build image
+                    subprocess.run(
+                        ["docker", "build", "-t", "patch_image", "-f", dockerfile_path, self.cache_dir],
+                        check=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True
+                    )
+                    print("[INFO] Successfully built patch_image")
+                else:
+                    print("[INFO] Docker image 'patch_image' already exists")
+                
+            except subprocess.CalledProcessError as e:
+                raise RuntimeError("Unable to prepare patch_image for repository workspaces") from e
     
     def _get_repo_hash(self, repo_url: str) -> str:
         """

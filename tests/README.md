@@ -5,10 +5,31 @@ Python environment active:
 python -m unittest discover -s tests -v
 ```
 
+Install development dependencies and run the same checks as CI:
+
+```bash
+python -m pip install -r requirements-dev.txt
+ruff check .
+ruff format --check src/answers.py src/preparation.py tests/test_answers_replay.py tests/test_preparation.py
+python -m unittest discover -s tests -v
+```
+
+Ruff is pinned in `requirements-dev.txt`. The initial rule set checks syntax,
+invalid comparisons/control flow, and undefined names across the runner,
+`src/`, `tests/`, and `tools/`. Formatting is checked for the new replay and
+preparation modules and their tests. Expanding style rules or formatting older
+files is separate work; embedded dataset harnesses are outside this scope.
+GitHub Actions runs these checks on Python 3.11 and 3.12 with synthetic fixtures,
+read-only repository permissions, and no model credentials or private inputs.
+
 The suite covers Git bundle handling, copilot prompt/writeback behavior,
 filename contracts for non-agentic tasks converted to agentic mode,
 Pass@k reporting, timeout accounting, early configuration validation, generated
 Docker memory settings, report provenance, and public heavy-workspace docs.
+Replay tests exercise file replacement, selected/batch CLI and wrapper paths,
+malformed records, stale output rejection, and propagation of sample failures.
+Preparation tests check required file contents, declared absent outputs,
+write failures, and errors crossing worker-thread boundaries before grading.
 Harbor tests cover conversion, verifier command execution, failed/repeated
 trial imports, selection, and composite reporting. Harbor CLI calls are mocked;
 the generated verifier runs only harmless synthetic commands in temporary files.

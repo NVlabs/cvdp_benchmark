@@ -201,7 +201,11 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
     
     # Validate commercial EDA tool setup
     from src import commercial_eda
-    eda_validation = commercial_eda.validate_commercial_eda_setup(args.filename)
+    if getattr(args, 'answers', None):
+        from src.answers import preflight_answers
+        eda_validation = commercial_eda.validate_commercial_eda_setup(args.filename, task_ids=preflight_answers(args))
+    else:
+        eda_validation = commercial_eda.validate_commercial_eda_setup(args.filename)
     commercial_eda.print_commercial_eda_info(eda_validation)
     
     # Exit if EDA tool validation failed
@@ -344,7 +348,10 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
         try:
             subprocess.run(cmd, check=True)
         except subprocess.CalledProcessError as e:
-            print(f"Warning: Sample {i+1} failed with exit code {e.returncode}")
+            raise RuntimeError(
+                f"Sample {i+1} failed with exit code {e.returncode}; "
+                "stopping without combining potentially stale reports"
+            ) from e
     
     # Combine the reports
     print("\n=== Combining reports ===")
