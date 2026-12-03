@@ -27,7 +27,9 @@ SRC_ROOT = "/src"
 RUNDIR_ROOT = "/rundir"
 REWARD_ZERO = b'{"reward": 0}\n'
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-ROOT_PATTERN = re.compile(r"(?:(?<![\w./-])|(?<=-[A-Za-z]))/(code|tests|src|rundir)(?=/|[^\w.-]|$)")
+ROOT_PATTERN = re.compile(
+    r"(?:(?<![\w./-])|(?<=-[A-Za-z]))/(code|tests|src|rundir)(?=/|[^\w.-]|$)"
+)
 
 
 @contextmanager
@@ -90,12 +92,18 @@ def _copy_tree(source, destination, *, artifacts=False):
             finally:
                 os.close(source_child)
         elif stat.S_ISREG(metadata.st_mode):
-            source_file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source)
+            source_file = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source
+            )
             with os.fdopen(source_file, "rb") as incoming:
                 if not stat.S_ISREG(os.fstat(incoming.fileno()).st_mode):
                     raise ValueError("Verifier input changed to a nonregular file")
-                destination_file = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                                           0o600, dir_fd=destination)
+                destination_file = os.open(
+                    name,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=destination,
+                )
                 with os.fdopen(destination_file, "wb") as outgoing:
                     shutil.copyfileobj(incoming, outgoing)
                     os.fchmod(outgoing.fileno(), stat.S_IMODE(metadata.st_mode) & 0o777)
@@ -108,8 +116,12 @@ def _copy_tree(source, destination, *, artifacts=False):
 def _atomic_file(directory, name, contents):
     """Publish host-readable grading output without following output symlinks."""
     temporary = f".{name}.{uuid.uuid4().hex}.tmp"
-    descriptor = os.open(temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                         0o600, dir_fd=directory)
+    descriptor = os.open(
+        temporary,
+        os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=directory,
+    )
     try:
         if contents:
             os.write(descriptor, contents)
@@ -133,11 +145,18 @@ def _current_reward(directory, descriptor):
     except FileNotFoundError:
         return False
     original = os.fstat(descriptor)
-    return stat.S_ISREG(current.st_mode) and (current.st_dev, current.st_ino) == (original.st_dev, original.st_ino)
+    return stat.S_ISREG(current.st_mode) and (current.st_dev, current.st_ino) == (
+        original.st_dev,
+        original.st_ino,
+    )
 
 
 def _validate_plan(plan):
-    if not isinstance(plan, dict) or plan.get("version") != 1 or plan.get("workspace_kind") != "heavy":
+    if (
+        not isinstance(plan, dict)
+        or plan.get("version") != 1
+        or plan.get("workspace_kind") != "heavy"
+    ):
         raise ValueError("Missing or invalid heavy verifier plan")
     services = plan.get("services")
     if not isinstance(services, list) or not services:
@@ -151,12 +170,26 @@ def _validate_plan(plan):
             raise ValueError("Verifier service names must be nonempty and unique")
         names.add(name)
         argv = service.get("argv")
-        if not isinstance(argv, list) or not argv or not all(isinstance(value, str) and "\0" not in value for value in argv) or not argv[0]:
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or not all(isinstance(value, str) and "\0" not in value for value in argv)
+            or not argv[0]
+        ):
             raise ValueError("Verifier argv must be a nonempty string list")
         environment = service.get("environment")
-        if not isinstance(environment, dict) or not all(isinstance(key, str) and key and "=" not in key and "\0" not in key
-                and isinstance(value, str) and "\0" not in value for key, value in environment.items()):
-            raise ValueError("Verifier environment must contain valid string keys and values")
+        if not isinstance(environment, dict) or not all(
+            isinstance(key, str)
+            and key
+            and "=" not in key
+            and "\0" not in key
+            and isinstance(value, str)
+            and "\0" not in value
+            for key, value in environment.items()
+        ):
+            raise ValueError(
+                "Verifier environment must contain valid string keys and values"
+            )
         if service.get("workdir") != RUNDIR_ROOT:
             raise ValueError("Heavy verifier workdir must match native /rundir")
     return sorted(services, key=lambda service: service["name"])
@@ -167,10 +200,18 @@ def _validate_roots(code_root, tests_root, log_dir, src_root, rundir_root):
         return first == second or first in second.parents or second in first.parents
 
     protected = (code_root, tests_root, log_dir)
-    if any(overlaps(first, second) for index, first in enumerate(protected) for second in protected[index + 1:]):
+    if any(
+        overlaps(first, second)
+        for index, first in enumerate(protected)
+        for second in protected[index + 1 :]
+    ):
         raise ValueError("Code, tests, and verifier logs must have separate roots")
-    if overlaps(src_root, rundir_root) or any(overlaps(reset, keep) for reset in (src_root, rundir_root) for keep in protected):
-        raise ValueError("Verifier roots must not overlap project, harness, logs, or each other")
+    if overlaps(src_root, rundir_root) or any(
+        overlaps(reset, keep) for reset in (src_root, rundir_root) for keep in protected
+    ):
+        raise ValueError(
+            "Verifier roots must not overlap project, harness, logs, or each other"
+        )
 
 
 def _map(value, roots):
@@ -196,10 +237,18 @@ def _install_harness(tests_root, src_root, rundir_root):
                 os.close(destination)
 
 
-def run_verifier(plan_path, code_root=CODE_ROOT, tests_root=TEST_ROOT, log_dir="/logs/verifier",
-                 src_root=SRC_ROOT, rundir_root=RUNDIR_ROOT):
+def run_verifier(
+    plan_path,
+    code_root=CODE_ROOT,
+    tests_root=TEST_ROOT,
+    log_dir="/logs/verifier",
+    src_root=SRC_ROOT,
+    rundir_root=RUNDIR_ROOT,
+):
     code_root, tests_root, log_dir, src_root, rundir_root = (
-        Path(os.path.abspath(path)) for path in (code_root, tests_root, log_dir, src_root, rundir_root))
+        Path(os.path.abspath(path))
+        for path in (code_root, tests_root, log_dir, src_root, rundir_root)
+    )
     # Reject destructive output locations before creating even the zero reward.
     # Invalid plans with valid roots still clear stale rewards below.
     _validate_roots(code_root, tests_root, log_dir, src_root, rundir_root)
@@ -210,15 +259,23 @@ def run_verifier(plan_path, code_root=CODE_ROOT, tests_root=TEST_ROOT, log_dir="
         reward = _atomic_file(logs, "reward.json", REWARD_ZERO)
         lock = None
         try:
-            lock = os.open(".heavy-verifier.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
-                           0o600, dir_fd=logs)
+            lock = os.open(
+                ".heavy-verifier.lock",
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=logs,
+            )
             if not stat.S_ISREG(os.fstat(lock).st_mode):
                 raise ValueError("Invalid heavy verifier lock")
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise RuntimeError("Heavy verification is already running; overlapping retry fails closed") from None
-            services = _validate_plan(json.loads(Path(plan_path).read_text(encoding="utf-8")))
+                raise RuntimeError(
+                    "Heavy verification is already running; overlapping retry fails closed"
+                ) from None
+            services = _validate_plan(
+                json.loads(Path(plan_path).read_text(encoding="utf-8"))
+            )
             _remove_entry(logs, "artifacts")
             os.mkdir("artifacts", 0o755, dir_fd=logs)
             artifacts = os.open("artifacts", DIRECTORY_FLAGS, dir_fd=logs)
@@ -228,7 +285,12 @@ def run_verifier(plan_path, code_root=CODE_ROOT, tests_root=TEST_ROOT, log_dir="
             finally:
                 os.close(artifacts)
             _install_harness(tests_root, src_root, rundir_root)
-            roots = {"code": code_root, "tests": tests_root, "src": src_root, "rundir": rundir_root}
+            roots = {
+                "code": code_root,
+                "tests": tests_root,
+                "src": src_root,
+                "rundir": rundir_root,
+            }
             passed = True
             commands = _atomic_file(logs, "commands.jsonl", b"")
             with os.fdopen(commands, "w", encoding="utf-8") as command_log:
@@ -237,12 +299,33 @@ def run_verifier(plan_path, code_root=CODE_ROOT, tests_root=TEST_ROOT, log_dir="
                         return False
                     argv = [_map(value, roots) for value in service["argv"]]
                     environment = os.environ.copy()
-                    environment.update({key: _map(value, roots) for key, value in service["environment"].items()})
-                    environment.update(HOME=str(rundir_root), XDG_CACHE_HOME=str(rundir_root / ".cache"))
-                    print(f"Running verifier service {service['name']}: {argv!r}", flush=True)
-                    record = {"service": service["name"], "argv": argv, "returncode": None}
+                    environment.update(
+                        {
+                            key: _map(value, roots)
+                            for key, value in service["environment"].items()
+                        }
+                    )
+                    environment.update(
+                        HOME=str(rundir_root),
+                        XDG_CACHE_HOME=str(rundir_root / ".cache"),
+                    )
+                    print(
+                        f"Running verifier service {service['name']}: {argv!r}",
+                        flush=True,
+                    )
+                    record = {
+                        "service": service["name"],
+                        "argv": argv,
+                        "returncode": None,
+                    }
                     try:
-                        result = subprocess.run(argv, cwd=rundir_root, env=environment, check=False, pass_fds=(lock,))
+                        result = subprocess.run(
+                            argv,
+                            cwd=rundir_root,
+                            env=environment,
+                            check=False,
+                            pass_fds=(lock,),
+                        )
                     except OSError as error:
                         record["error"] = type(error).__name__
                         command_log.write(json.dumps(record) + "\n")
@@ -273,7 +356,14 @@ def main():
     parser.add_argument("--src-root", default=SRC_ROOT)
     parser.add_argument("--rundir-root", default=RUNDIR_ROOT)
     args = parser.parse_args()
-    run_verifier(args.plan, args.code_root, args.tests_root, args.log_dir, args.src_root, args.rundir_root)
+    run_verifier(
+        args.plan,
+        args.code_root,
+        args.tests_root,
+        args.log_dir,
+        args.src_root,
+        args.rundir_root,
+    )
 
 
 if __name__ == "__main__":

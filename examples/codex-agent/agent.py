@@ -69,9 +69,7 @@ def _prepare_runtime_env(
     env["XDG_CACHE_HOME"] = str(cache_home)
 
     if auth_mode == "env":
-        env["CODEX_API_KEY"] = (
-            env.get("CODEX_API_KEY") or env["OPENAI_API_KEY"]
-        )
+        env["CODEX_API_KEY"] = env.get("CODEX_API_KEY") or env["OPENAI_API_KEY"]
         return
 
     # Copy only credentials, never the host's config, hooks, or session data.
@@ -79,9 +77,7 @@ def _prepare_runtime_env(
     auth_copy = codex_home / "auth.json"
     try:
         with HOST_AUTH_FILE.open("rb") as source:
-            descriptor = os.open(
-                auth_copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-            )
+            descriptor = os.open(auth_copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "wb") as destination:
                 shutil.copyfileobj(source, destination)
         auth_copy.chmod(0o600)
@@ -110,15 +106,21 @@ def _apply_workspace_rules(task: str, env: dict[str, str]) -> str:
 def _build_command(env: dict[str, str]) -> list[str]:
     """Build a noninteractive invocation; the Docker runner provides isolation."""
     command = [
-        "codex", "exec",
+        "codex",
+        "exec",
         "--dangerously-bypass-approvals-and-sandbox",
         "--skip-git-repo-check",
         "--ephemeral",
-        "--color", "never",
-        "-c", 'cli_auth_credentials_store="file"',
-        "-c", 'web_search="disabled"',
-        "-c", 'history.persistence="none"',
-        "-c", "analytics.enabled=false",
+        "--color",
+        "never",
+        "-c",
+        'cli_auth_credentials_store="file"',
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        'history.persistence="none"',
+        "-c",
+        "analytics.enabled=false",
     ]
     model = env.get("CVDP_CODEX_MODEL")
     if model:
@@ -127,9 +129,9 @@ def _build_command(env: dict[str, str]) -> list[str]:
     if effort:
         # Quote the TOML string without involving a shell; let Codex validate
         # the effort levels supported by the installed version and model.
-        command.extend([
-            "-c", "model_reasoning_effort=" + json.dumps(effort, ensure_ascii=False)
-        ])
+        command.extend(
+            ["-c", "model_reasoning_effort=" + json.dumps(effort, ensure_ascii=False)]
+        )
     command.append("-")
     return command
 
@@ -163,8 +165,7 @@ def main() -> int:
             # Python uses negative return codes for signals; expose the usual
             # shell status to Docker, consistent with the runner's diagnostics.
             return (
-                result.returncode if result.returncode >= 0
-                else 128 - result.returncode
+                result.returncode if result.returncode >= 0 else 128 - result.returncode
             )
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr, flush=True)

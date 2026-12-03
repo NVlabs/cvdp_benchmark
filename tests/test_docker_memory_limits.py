@@ -28,20 +28,38 @@ AGENT_LIMIT = "DOCKER_AGENT_MEMORY_LIMIT"
 class MemoryLimitParsingTests(unittest.TestCase):
     def test_valid_limits_are_normalized_to_bytes(self):
         for value, expected in (
-            (None, None), ("", None), (" \t", None),
-            ("8388608", 8388608), ("8388608b", 8388608),
-            ("8192k", 8388608), ("8192KB", 8388608),
-            ("512m", 536870912), (" 512MB ", 536870912),
-            ("1.5g", 1610612736), ("12GB", 12884901888),
+            (None, None),
+            ("", None),
+            (" \t", None),
+            ("8388608", 8388608),
+            ("8388608b", 8388608),
+            ("8192k", 8388608),
+            ("8192KB", 8388608),
+            ("512m", 536870912),
+            (" 512MB ", 536870912),
+            ("1.5g", 1610612736),
+            ("12GB", 12884901888),
         ):
             with self.subTest(value=value):
                 self.assertEqual(parse_memory_limit(value, HARNESS_LIMIT), expected)
 
     def test_invalid_limits_are_rejected(self):
         for value in (
-            "0", "0g", "-1", "-4g", "unlimited", "1e9", "1tb",
-            "0.1b", "1GiB", "1 g", "2g; touch /tmp/injection", "$(id)",
-            "2g\n--privileged", str(2 ** 63), True,
+            "0",
+            "0g",
+            "-1",
+            "-4g",
+            "unlimited",
+            "1e9",
+            "1tb",
+            "0.1b",
+            "1GiB",
+            "1 g",
+            "2g; touch /tmp/injection",
+            "$(id)",
+            "2g\n--privileged",
+            str(2**63),
+            True,
         ):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, HARNESS_LIMIT):
@@ -79,10 +97,16 @@ class ComposeOverrideTests(unittest.TestCase):
             for service in override["services"].values():
                 self.assertEqual(service["mem_limit"], 1610612736)
                 self.assertEqual(service["memswap_limit"], service["mem_limit"])
-                self.assertEqual(int(service["deploy"]["resources"]["limits"]["memory"]), service["mem_limit"])
+                self.assertEqual(
+                    int(service["deploy"]["resources"]["limits"]["memory"]),
+                    service["mem_limit"],
+                )
             self.assertEqual(path.read_text(), original)
             # A saved override from a previous run is not used when disabled.
-            self.assertEqual(shlex.split(compose_file_args(str(path), None, HARNESS_LIMIT)), ["-f", str(path)])
+            self.assertEqual(
+                shlex.split(compose_file_args(str(path), None, HARNESS_LIMIT)),
+                ["-f", str(path)],
+            )
 
     def test_invalid_setting_does_not_touch_compose(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -97,11 +121,20 @@ class ComposeOverrideTests(unittest.TestCase):
             {"mem_reservation": "3g"},
             {"deploy": {"resources": {"reservations": {"memory": "3g"}}}},
         ):
-            with self.subTest(constraint=constraint), tempfile.TemporaryDirectory() as temporary:
+            with (
+                self.subTest(constraint=constraint),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
                 path = Path(temporary) / "compose.yml"
-                path.write_text(yaml.safe_dump({"services": {"harness": {"image": "stub", **constraint}}}))
+                path.write_text(
+                    yaml.safe_dump(
+                        {"services": {"harness": {"image": "stub", **constraint}}}
+                    )
+                )
                 original = path.read_bytes()
-                with self.assertRaisesRegex(ValueError, f"{HARNESS_LIMIT}=.*is below.*reservation"):
+                with self.assertRaisesRegex(
+                    ValueError, f"{HARNESS_LIMIT}=.*is below.*reservation"
+                ):
                     compose_file_args(str(path), "2g", HARNESS_LIMIT)
                 self.assertEqual(path.read_bytes(), original)
                 self.assertEqual(list(Path(temporary).iterdir()), [path])
@@ -109,7 +142,9 @@ class ComposeOverrideTests(unittest.TestCase):
     def test_dynamic_reservation_fails_with_actionable_message(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "compose.yml"
-            path.write_text("services: {harness: {image: stub, mem_reservation: '${RESERVATION:-512m}'}}\n")
+            path.write_text(
+                "services: {harness: {image: stub, mem_reservation: '${RESERVATION:-512m}'}}\n"
+            )
             with self.assertRaisesRegex(ValueError, "must be a literal memory size"):
                 compose_file_args(str(path), "2g", HARNESS_LIMIT)
 
@@ -117,53 +152,92 @@ class ComposeOverrideTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "compose.yml"
             path.write_text("services: {harness: {image: stub, mem_reservation: 0m}}\n")
-            self.assertEqual(len(shlex.split(compose_file_args(str(path), "2g", HARNESS_LIMIT))), 4)
+            self.assertEqual(
+                len(shlex.split(compose_file_args(str(path), "2g", HARNESS_LIMIT))), 4
+            )
 
     def test_memory_override_preserves_service_and_deploy_cpu_and_pid_limits(self):
         docker = shutil.which("docker")
         if docker is None:
             self.skipTest("Docker CLI is unavailable; no daemon needed for config")
-        version = subprocess.run([docker, "compose", "version"], capture_output=True, text=True)
+        version = subprocess.run(
+            [docker, "compose", "version"], capture_output=True, text=True
+        )
         if version.returncode:
             self.skipTest("Docker Compose plugin is unavailable")
         constraints = (
             ({"cpus": 0.5}, {"cpus": 0.5}),
             ({"cpus": "${CVDP_TEST_CPUS:-0.5}"}, {"cpus": 0.5}),
-            ({"cpus": 0.5, "deploy": {"resources": {"limits": {"cpus": "0.5"}}}}, {"cpus": 0.5}),
+            (
+                {"cpus": 0.5, "deploy": {"resources": {"limits": {"cpus": "0.5"}}}},
+                {"cpus": 0.5},
+            ),
             ({"deploy": {"resources": {"limits": {"cpus": "0.5"}}}}, {"cpus": 0.5}),
             ({"pids_limit": 32}, {"pids": 32}),
             ({"pids_limit": -1}, {"pids": -1}),
-            ({"pids_limit": 32, "deploy": {"resources": {"limits": {"pids": 32}}}}, {"pids": 32}),
+            (
+                {"pids_limit": 32, "deploy": {"resources": {"limits": {"pids": 32}}}},
+                {"pids": 32},
+            ),
             ({"deploy": {"resources": {"limits": {"pids": 32}}}}, {"pids": 32}),
             ({"cpus": 0.5, "pids_limit": 32}, {"cpus": 0.5, "pids": 32}),
         )
         for constraint, expected in constraints:
-            with self.subTest(constraint=constraint), tempfile.TemporaryDirectory() as temporary:
+            with (
+                self.subTest(constraint=constraint),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
                 path = Path(temporary) / "compose.yml"
-                base = {"services": {"harness": {"image": "offline-placeholder", **constraint}}}
+                base = {
+                    "services": {
+                        "harness": {"image": "offline-placeholder", **constraint}
+                    }
+                }
                 path.write_text(yaml.safe_dump(base))
                 original = path.read_bytes()
                 command = [docker, "compose", "-f", str(path), "-p", "memory-cpu-test"]
                 environment = {**os.environ, "CVDP_TEST_CPUS": "0.5"}
-                baseline = subprocess.run(command + ["config", "--format", "json"],
-                                          env=environment, capture_output=True, text=True)
+                baseline = subprocess.run(
+                    command + ["config", "--format", "json"],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                )
                 self.assertEqual(baseline.returncode, 0, baseline.stderr)
-                arguments = shlex.split(compose_file_args(str(path), "128m", HARNESS_LIMIT))
-                merged = subprocess.run([docker, "compose", *arguments, "-p", "memory-cpu-test",
-                                         "config", "--format", "json"],
-                                        env=environment, capture_output=True, text=True)
+                arguments = shlex.split(
+                    compose_file_args(str(path), "128m", HARNESS_LIMIT)
+                )
+                merged = subprocess.run(
+                    [
+                        docker,
+                        "compose",
+                        *arguments,
+                        "-p",
+                        "memory-cpu-test",
+                        "config",
+                        "--format",
+                        "json",
+                    ],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                )
                 self.assertEqual(merged.returncode, 0, merged.stderr)
                 service = json.loads(merged.stdout)["services"]["harness"]
                 for field, value in expected.items():
-                    self.assertEqual(float(service["deploy"]["resources"]["limits"][field]), value)
-                self.assertEqual(int(service["mem_limit"]), 128 * 1024 ** 2)
+                    self.assertEqual(
+                        float(service["deploy"]["resources"]["limits"][field]), value
+                    )
+                self.assertEqual(int(service["mem_limit"]), 128 * 1024**2)
                 self.assertEqual(path.read_bytes(), original)
 
     def test_compose_merges_existing_deploy_constraints_without_conflict(self):
         docker = shutil.which("docker")
         if docker is None:
             self.skipTest("Docker CLI is unavailable; no daemon needed for config")
-        version = subprocess.run([docker, "compose", "version"], capture_output=True, text=True)
+        version = subprocess.run(
+            [docker, "compose", "version"], capture_output=True, text=True
+        )
         if version.returncode:
             self.skipTest("Docker Compose plugin is unavailable")
         with tempfile.TemporaryDirectory() as temporary:
@@ -172,11 +246,14 @@ class ComposeOverrideTests(unittest.TestCase):
                 "services": {
                     "harness": {
                         "image": "offline-placeholder",
-                        "mem_limit": "1g", "memswap_limit": "2g",
-                        "deploy": {"resources": {
-                            "limits": {"memory": "1g", "cpus": "1.5"},
-                            "reservations": {"memory": "512m"},
-                        }},
+                        "mem_limit": "1g",
+                        "memswap_limit": "2g",
+                        "deploy": {
+                            "resources": {
+                                "limits": {"memory": "1g", "cpus": "1.5"},
+                                "reservations": {"memory": "512m"},
+                            }
+                        },
                         "environment": {"OFFLINE": "true"},
                         "depends_on": ["helper"],
                     },
@@ -186,17 +263,37 @@ class ComposeOverrideTests(unittest.TestCase):
             path.write_text(yaml.safe_dump(base))
             arguments = shlex.split(compose_file_args(str(path), "3g", HARNESS_LIMIT))
             result = subprocess.run(
-                [docker, "compose", *arguments, "-p", "memory-offline-test", "config", "--format", "json"],
-                capture_output=True, text=True,
+                [
+                    docker,
+                    "compose",
+                    *arguments,
+                    "-p",
+                    "memory-offline-test",
+                    "config",
+                    "--format",
+                    "json",
+                ],
+                capture_output=True,
+                text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             services = json.loads(result.stdout)["services"]
             for service in services.values():
-                self.assertEqual(int(service["mem_limit"]), 3 * 1024 ** 3)
+                self.assertEqual(int(service["mem_limit"]), 3 * 1024**3)
                 self.assertEqual(service["memswap_limit"], service["mem_limit"])
-                self.assertEqual(service["deploy"]["resources"]["limits"]["memory"], service["mem_limit"])
-            self.assertEqual(float(services["harness"]["deploy"]["resources"]["limits"]["cpus"]), 1.5)
-            self.assertEqual(int(services["harness"]["deploy"]["resources"]["reservations"]["memory"]), 512 * 1024 ** 2)
+                self.assertEqual(
+                    service["deploy"]["resources"]["limits"]["memory"],
+                    service["mem_limit"],
+                )
+            self.assertEqual(
+                float(services["harness"]["deploy"]["resources"]["limits"]["cpus"]), 1.5
+            )
+            self.assertEqual(
+                int(
+                    services["harness"]["deploy"]["resources"]["reservations"]["memory"]
+                ),
+                512 * 1024**2,
+            )
             self.assertEqual(services["harness"]["environment"], {"OFFLINE": "true"})
             self.assertEqual(yaml.safe_load(path.read_text()), base)
 
@@ -245,22 +342,36 @@ class GeneratedLaunchTests(unittest.TestCase):
                 self.calls.write_text("")
                 result = subprocess.run(
                     ["bash", str(script), *(["-d"] if debug else [])],
-                    env=self.environment, capture_output=True, text=True,
+                    env=self.environment,
+                    capture_output=True,
+                    text=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
-                runs = [call for call in calls if call[0] == "compose" and "run" in call]
+                calls = [
+                    json.loads(line) for line in self.calls.read_text().splitlines()
+                ]
+                runs = [
+                    call for call in calls if call[0] == "compose" and "run" in call
+                ]
                 self.assertEqual(len(runs), 1)
                 command = runs[0]
-                files = [command[i + 1] for i, argument in enumerate(command) if argument == "-f"]
+                files = [
+                    command[i + 1]
+                    for i, argument in enumerate(command)
+                    if argument == "-f"
+                ]
                 self.assertEqual(len(files), 2 if limit else 1)
                 self.assertEqual(command[-1], service)
                 self.assertEqual("--entrypoint" in command, debug)
                 self.assertNotIn("--memory", command)
                 self.assertNotIn("--memory-swap", command)
                 if limit:
-                    memory = yaml.safe_load(Path(files[1]).read_text())["services"][service]
-                    self.assertEqual(memory["mem_limit"], parse_memory_limit(limit, "test"))
+                    memory = yaml.safe_load(Path(files[1]).read_text())["services"][
+                        service
+                    ]
+                    self.assertEqual(
+                        memory["mem_limit"], parse_memory_limit(limit, "test")
+                    )
                     self.assertEqual(memory["memswap_limit"], memory["mem_limit"])
 
     def test_harness_launch_regular_and_heavy_with_separate_config(self):
@@ -277,8 +388,15 @@ class GeneratedLaunchTests(unittest.TestCase):
                     path = self.compose("docker-compose.yml", "harness", heavy)
                     original = path.read_bytes()
                     command = "-w /rundir" if heavy else "-w /code/rundir"
-                    with patch.dict(config.config, {HARNESS_LIMIT: limit, AGENT_LIMIT: "9g"}):
-                        self.assertEqual(repo.log_docker(str(path), command, "harness", "unused.log"), (0, "pass"))
+                    with patch.dict(
+                        config.config, {HARNESS_LIMIT: limit, AGENT_LIMIT: "9g"}
+                    ):
+                        self.assertEqual(
+                            repo.log_docker(
+                                str(path), command, "harness", "unused.log"
+                            ),
+                            (0, "pass"),
+                        )
                     repo.log_run.assert_called_once()
                     script = Path(repo.log_run.call_args.args[0])
                     self.run_script_and_check(script, limit, "harness")
@@ -291,11 +409,21 @@ class GeneratedLaunchTests(unittest.TestCase):
                     owner = owner_class.__new__(owner_class)
                     owner.id = 1
                     owner.network_name = None
-                    path = self.compose("docker-compose-agent.yml", "agent", owner_class is AgenticRepository)
+                    path = self.compose(
+                        "docker-compose-agent.yml",
+                        "agent",
+                        owner_class is AgenticRepository,
+                    )
                     original = path.read_bytes()
-                    with patch.dict(config.config, {HARNESS_LIMIT: "9g", AGENT_LIMIT: limit}):
-                        owner.create_agent_script(str(path), project_name="offline-agent")
-                    self.run_script_and_check(self.issue / "run_docker_agent.sh", limit, "agent")
+                    with patch.dict(
+                        config.config, {HARNESS_LIMIT: "9g", AGENT_LIMIT: limit}
+                    ):
+                        owner.create_agent_script(
+                            str(path), project_name="offline-agent"
+                        )
+                    self.run_script_and_check(
+                        self.issue / "run_docker_agent.sh", limit, "agent"
+                    )
                     self.assertEqual(path.read_bytes(), original)
 
     def test_invalid_harness_config_prevents_launch(self):
@@ -325,7 +453,8 @@ class GeneratedLaunchTests(unittest.TestCase):
 
         with patch.dict(config.config, {HARNESS_LIMIT: "2g"}):
             with self.assertRaisesRegex(
-                ValueError, f"{HARNESS_LIMIT}=.*is below service 'harness' mem_reservation"
+                ValueError,
+                f"{HARNESS_LIMIT}=.*is below service 'harness' mem_reservation",
             ):
                 repo.obj()
 
@@ -361,7 +490,12 @@ class GeneratedLaunchTests(unittest.TestCase):
                 ("accepted", None),
             )
         # Updating generated launch configuration is not an agent violation.
-        self.assertEqual(processor._detect_agent_infrastructure_file_changes(str(self.issue), snapshots), [])
+        self.assertEqual(
+            processor._detect_agent_infrastructure_file_changes(
+                str(self.issue), snapshots
+            ),
+            [],
+        )
 
 
 if __name__ == "__main__":

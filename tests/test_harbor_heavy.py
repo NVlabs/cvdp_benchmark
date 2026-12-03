@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Synthetic local Git repositories only; no datasets, Harbor, or Docker."""
+
 import hashlib
 import json
 import os
@@ -24,14 +25,26 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.enterContext(patch.dict(config.config, {"CVDP_HEAVY_REPOS_PATH": None}))
-        self.git_env = {"PATH": os.defpath, "HOME": str(self.root), "LC_ALL": "C",
-                        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-                        "GIT_AUTHOR_NAME": "Synthetic", "GIT_AUTHOR_EMAIL": "test@example.invalid",
-                        "GIT_COMMITTER_NAME": "Synthetic", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
+        self.git_env = {
+            "PATH": os.defpath,
+            "HOME": str(self.root),
+            "LC_ALL": "C",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "Synthetic",
+            "GIT_AUTHOR_EMAIL": "test@example.invalid",
+            "GIT_COMMITTER_NAME": "Synthetic",
+            "GIT_COMMITTER_EMAIL": "test@example.invalid",
+        }
 
     def git(self, repo, *args, check=True):
-        return subprocess.run(["git", "-C", str(repo), *map(str, args)], env=self.git_env,
-                              capture_output=True, text=True, check=check)
+        return subprocess.run(
+            ["git", "-C", str(repo), *map(str, args)],
+            env=self.git_env,
+            capture_output=True,
+            text=True,
+            check=check,
+        )
 
     def repository(self, name="upstream", *, sha256=False):
         repo = self.root / name
@@ -61,14 +74,21 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         return target
 
     def context(self, repo, commit):
-        return {"repo": str(repo), "commit": commit,
-                "patch": {"src/design.sv": "REFERENCE_ANSWER_SENTINEL"},
-                "output": "REFERENCE_OUTPUT_SENTINEL"}
+        return {
+            "repo": str(repo),
+            "commit": commit,
+            "patch": {"src/design.sv": "REFERENCE_ANSWER_SENTINEL"},
+            "output": "REFERENCE_OUTPUT_SENTINEL",
+        }
 
     def snapshot(self, root):
-        return {str(path.relative_to(root)): ("link", os.readlink(path)) if path.is_symlink()
-                else ("file", hashlib.sha256(path.read_bytes()).hexdigest())
-                for path in root.rglob("*") if path.is_symlink() or path.is_file()}
+        return {
+            str(path.relative_to(root)): ("link", os.readlink(path))
+            if path.is_symlink()
+            else ("file", hashlib.sha256(path.read_bytes()).hexdigest())
+            for path in root.rglob("*")
+            if path.is_symlink() or path.is_file()
+        }
 
     def export(self, source, commit, name="workspace"):
         plan = plan_repository(self.context(source, commit))
@@ -92,11 +112,16 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         target, provenance = self.export(repo, commit)
         self.assertEqual(provenance["root_dir"], "external")
         self.assertEqual(provenance["workspace_kind"], "wrapper_external_plus_docs")
-        self.assertEqual(sorted(self.snapshot(target)), ["docs/same.md", "docs/task.md", "docs/tool.md", "rtl/design.sv"])
+        self.assertEqual(
+            sorted(self.snapshot(target)),
+            ["docs/same.md", "docs/task.md", "docs/tool.md", "rtl/design.sv"],
+        )
         self.assertEqual((target / "rtl/design.sv").read_text(), "unmodified starter\n")
         self.assertEqual(self.snapshot(repo), before)
 
-    def test_full_root_bundle_is_exact_shallow_commit_without_other_refs_or_history(self):
+    def test_full_root_bundle_is_exact_shallow_commit_without_other_refs_or_history(
+        self,
+    ):
         repo = self.repository("cvdp_ext_upstream")
         self.write(repo, "history-only.txt", "OLD_HISTORY_SENTINEL")
         ancestor = self.commit(repo)
@@ -112,24 +137,42 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         target, provenance = self.export(bundle, wanted)
         self.assertIsNone(provenance["root_dir"])
         self.assertEqual(provenance["source_kind"], "bundle")
-        self.assertEqual(provenance["source_sha256"], hashlib.sha256(bundle_before).hexdigest())
+        self.assertEqual(
+            provenance["source_sha256"], hashlib.sha256(bundle_before).hexdigest()
+        )
         self.assertEqual((target / "src/design.sv").read_text(), "public source\n")
         self.assertFalse((target / "future.txt").exists())
         self.assertEqual(self.git(target, "rev-parse", "HEAD").stdout.strip(), wanted)
-        self.assertEqual(self.git(target, "rev-parse", "--is-shallow-repository").stdout.strip(), "true")
-        self.assertEqual(self.git(target, "rev-list", "--all").stdout.splitlines(), [wanted])
+        self.assertEqual(
+            self.git(target, "rev-parse", "--is-shallow-repository").stdout.strip(),
+            "true",
+        )
+        self.assertEqual(
+            self.git(target, "rev-list", "--all").stdout.splitlines(), [wanted]
+        )
         self.assertEqual(self.git(target, "for-each-ref").stdout, "")
         for unavailable in (ancestor, future):
-            self.assertNotEqual(self.git(target, "cat-file", "-e", unavailable, check=False).returncode, 0)
+            self.assertNotEqual(
+                self.git(target, "cat-file", "-e", unavailable, check=False).returncode,
+                0,
+            )
         self.assertEqual(self.git(target, "remote").stdout, "")
         self.assertEqual(self.git(target, "status", "--porcelain").stdout, "")
         self.assertFalse((target / ".git/objects/info/alternates").exists())
         self.assertFalse((target / ".git/hooks").exists())
-        self.assertTrue(all(path.stat().st_nlink == 1 for path in (target / ".git/objects").rglob("*") if path.is_file()))
+        self.assertTrue(
+            all(
+                path.stat().st_nlink == 1
+                for path in (target / ".git/objects").rglob("*")
+                if path.is_file()
+            )
+        )
         self.assertEqual(self.snapshot(repo), before)
         self.assertEqual(bundle.read_bytes(), bundle_before)
 
-    def test_directory_checkout_ignores_dirty_files_and_source_local_hooks_filters(self):
+    def test_directory_checkout_ignores_dirty_files_and_source_local_hooks_filters(
+        self,
+    ):
         repo = self.repository()
         self.write(repo, ".gitattributes", "*.txt filter=hostile\n")
         self.write(repo, "public.txt", "committed\n")
@@ -141,7 +184,9 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         self.git(repo, "config", "filter.hostile.smudge", command)
         hooks = repo / ".git/hooks"
         hooks.mkdir()
-        hook = self.write(repo, ".git/hooks/post-checkout", "#!/bin/sh\n" + command + "\n")
+        hook = self.write(
+            repo, ".git/hooks/post-checkout", "#!/bin/sh\n" + command + "\n"
+        )
         hook.chmod(0o755)
         self.git(repo, "config", "uploadpack.packObjectsHook", command)
         before = self.snapshot(repo)
@@ -167,14 +212,24 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         (template / "hooks").mkdir(parents=True)
         shutil.copy2(hook, template / "hooks/post-checkout")
         global_config = self.root / ".gitconfig"
-        global_config.write_text(f"[core]\n hooksPath = {hooks}\n autocrlf = true\n[filter \"hostile\"]\n smudge = touch '{marker}'\n required = true\n")
-        hostile = {"HOME": str(self.root), "GIT_CONFIG_GLOBAL": str(global_config),
-                   "GIT_CONFIG_SYSTEM": str(global_config), "GIT_CONFIG_COUNT": "1",
-                   "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": str(hooks),
-                   "GIT_TEMPLATE_DIR": str(template), "GIT_DIR": "/does-not-exist",
-                   "GIT_WORK_TREE": "/does-not-exist", "GIT_OBJECT_DIRECTORY": "/does-not-exist",
-                   "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/does-not-exist",
-                   "GIT_CONFIG_PARAMETERS": "invalid injected config", "GIT_SSH_COMMAND": "false"}
+        global_config.write_text(
+            f"[core]\n hooksPath = {hooks}\n autocrlf = true\n[filter \"hostile\"]\n smudge = touch '{marker}'\n required = true\n"
+        )
+        hostile = {
+            "HOME": str(self.root),
+            "GIT_CONFIG_GLOBAL": str(global_config),
+            "GIT_CONFIG_SYSTEM": str(global_config),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.hooksPath",
+            "GIT_CONFIG_VALUE_0": str(hooks),
+            "GIT_TEMPLATE_DIR": str(template),
+            "GIT_DIR": "/does-not-exist",
+            "GIT_WORK_TREE": "/does-not-exist",
+            "GIT_OBJECT_DIRECTORY": "/does-not-exist",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/does-not-exist",
+            "GIT_CONFIG_PARAMETERS": "invalid injected config",
+            "GIT_SSH_COMMAND": "false",
+        }
         with patch.dict(os.environ, hostile):
             target, _ = self.export(repo, wanted)
         self.assertEqual((target / "public.txt").read_bytes(), b"LF only\n")
@@ -209,8 +264,14 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
                 plan_repository({"repo": str(repo), "commit": bad})
         nonbundle = self.root / "not-a-bundle"
         nonbundle.write_text("not git")
-        sources = ["https://example.invalid/repo.git", "git@example.invalid:repo", "file:///tmp/repo",
-                   "ext::anything", str(self.root / "missing"), str(nonbundle)]
+        sources = [
+            "https://example.invalid/repo.git",
+            "git@example.invalid:repo",
+            "file:///tmp/repo",
+            "ext::anything",
+            str(self.root / "missing"),
+            str(nonbundle),
+        ]
         for source in sources:
             with self.subTest(source=source), self.assertRaises(ValueError):
                 plan_repository({"repo": source, "commit": commit})
@@ -234,7 +295,12 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         self.assertEqual(len(plan["tree"]), 64)
 
     def test_docs_conflicts_and_symlink_ancestors_are_rejected_during_planning(self):
-        for variant in ("different-file", "file-directory", "ancestor-symlink", "docs-symlink"):
+        for variant in (
+            "different-file",
+            "file-directory",
+            "ancestor-symlink",
+            "docs-symlink",
+        ):
             with self.subTest(variant=variant):
                 repo = self.repository("cvdp_" + variant)
                 self.write(repo, "external/public", "data")
@@ -254,8 +320,12 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
                     plan_repository(self.context(repo, commit))
 
     def test_escaping_absolute_cyclic_and_relocation_symlinks_are_rejected(self):
-        for variant, link in (("escape", "../hidden"), ("absolute", "/etc/passwd"),
-                              ("cycle", "link"), ("relocation", "../external/public")):
+        for variant, link in (
+            ("escape", "../hidden"),
+            ("absolute", "/etc/passwd"),
+            ("cycle", "link"),
+            ("relocation", "../external/public"),
+        ):
             with self.subTest(variant=variant):
                 repo = self.repository("cvdp_" + variant)
                 self.write(repo, "external/public", "data")
@@ -280,7 +350,9 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         repo = self.repository()
         self.write(repo, "public", "data")
         initial = self.commit(repo)
-        self.git(repo, "update-index", "--add", "--cacheinfo", f"160000,{initial},submodule")
+        self.git(
+            repo, "update-index", "--add", "--cacheinfo", f"160000,{initial},submodule"
+        )
         self.git(repo, "commit", "-m", "synthetic gitlink")
         commit = self.git(repo, "rev-parse", "HEAD").stdout.strip()
         with self.assertRaisesRegex(ValueError, "gitlinks"):
@@ -289,7 +361,9 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "alternate object stores"):
             plan_repository(self.context(repo, initial))
 
-    def test_changed_bundle_or_plan_and_existing_destination_are_rejected_without_writes(self):
+    def test_changed_bundle_or_plan_and_existing_destination_are_rejected_without_writes(
+        self,
+    ):
         repo = self.repository()
         self.write(repo, "public", "data")
         commit = self.commit(repo)
@@ -329,7 +403,10 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
             (Path(target) / "partial").write_text("incomplete staging")
             raise OSError("synthetic copy failure")
 
-        with patch("src.adapters.harbor.heavy.shutil.copytree", side_effect=fail_after_partial_copy):
+        with patch(
+            "src.adapters.harbor.heavy.shutil.copytree",
+            side_effect=fail_after_partial_copy,
+        ):
             with self.assertRaisesRegex(ValueError, "materialization failed"):
                 materialize_repository(plan, destination)
         self.assertFalse(destination.exists())
@@ -351,7 +428,9 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         target = self.root / "public-export"
         materialize_repository(plan, target)
         self.assertEqual((target / "public").read_text(), "unmodified source")
-        self.assertEqual(sorted(path.name for path in target.iterdir()), [".git", "public"])
+        self.assertEqual(
+            sorted(path.name for path in target.iterdir()), [".git", "public"]
+        )
 
     def test_materialized_git_remains_usable_after_local_source_removal(self):
         repo = self.repository()
@@ -363,7 +442,9 @@ class HarborHeavyRepositoryTests(unittest.TestCase):
         bundle.unlink()
         self.assertEqual(self.git(target, "rev-parse", "HEAD").stdout.strip(), commit)
         self.assertEqual(self.git(target, "status", "--porcelain").stdout, "")
-        self.assertEqual(self.git(target, "show", "HEAD:public").stdout, "self-contained source")
+        self.assertEqual(
+            self.git(target, "show", "HEAD:public").stdout, "self-contained source"
+        )
         self.assertEqual(provenance["commit"], commit)
 
 

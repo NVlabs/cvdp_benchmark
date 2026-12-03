@@ -44,7 +44,11 @@ def discover_datasets(
     pattern = os.path.join(dataset_dir, f"cvdp_{dataset_version}_*.jsonl")
     files = sorted(glob.glob(pattern))
     if not include_with_solutions:
-        files = [f for f in files if not os.path.basename(f).endswith("_with_solutions.jsonl")]
+        files = [
+            f
+            for f in files
+            if not os.path.basename(f).endswith("_with_solutions.jsonl")
+        ]
     if not include_additional:
         files = [f for f in files if "_additional" not in os.path.basename(f)]
     if not include_examples:
@@ -55,7 +59,9 @@ def discover_datasets(
     return files
 
 
-def variant_name(dataset_file: str, dataset_version: str = DEFAULT_DATASET_VERSION) -> str:
+def variant_name(
+    dataset_file: str, dataset_version: str = DEFAULT_DATASET_VERSION
+) -> str:
     """Extract a short variant name from a dataset filename.
 
     cvdp_v1.1.0_nonagentic_code_generation_no_commercial.jsonl
@@ -65,7 +71,7 @@ def variant_name(dataset_file: str, dataset_version: str = DEFAULT_DATASET_VERSI
     name = base
     prefix = f"cvdp_{dataset_version}_"
     if name.startswith(prefix):
-        name = name[len(prefix):]
+        name = name[len(prefix) :]
     if name.endswith(".jsonl"):
         name = name[: -len(".jsonl")]
     return name
@@ -98,12 +104,18 @@ def run_benchmark(
     Returns True if the subprocess succeeded, False otherwise.
     """
     cmd = [
-        sys.executable, "run_samples.py",
-        "-k", str(k),
-        "-n", str(n),
-        "-t", str(threads),
-        "-f", dataset_file,
-        "-p", work_dir,
+        sys.executable,
+        "run_samples.py",
+        "-k",
+        str(k),
+        "-n",
+        str(n),
+        "-t",
+        str(threads),
+        "-f",
+        dataset_file,
+        "-p",
+        work_dir,
         "-l",
     ]
     if model:
@@ -226,27 +238,31 @@ def main() -> int:
         help=f"Dataset version to discover (default: {DEFAULT_DATASET_VERSION})",
     )
     parser.add_argument(
-        "-f", "--filter",
+        "-f",
+        "--filter",
         dest="filter_str",
         default=None,
         help="Substring filter on dataset filename (e.g. 'nonagentic')",
     )
     parser.add_argument(
-        "-m", "--models",
+        "-m",
+        "--models",
         nargs="+",
         default=[],
         metavar="MODEL",
         help="One or more model names to sweep (e.g. openai-gpt-5.2 nemotron-ultra-253b)",
     )
     parser.add_argument(
-        "-g", "--agents",
+        "-g",
+        "--agents",
         nargs="+",
         default=[],
         metavar="AGENT",
         help="One or more agent Docker image names to sweep",
     )
     parser.add_argument(
-        "-c", "--custom-factory",
+        "-c",
+        "--custom-factory",
         default=None,
         help="Path to custom model factory (passed to run_samples.py -c)",
     )
@@ -256,25 +272,29 @@ def main() -> int:
         help="Pass --force-copilot to run_samples.py",
     )
     parser.add_argument(
-        "-t", "--threads",
+        "-t",
+        "--threads",
         type=int,
         default=4,
         help="Number of parallel threads (default: 4)",
     )
     parser.add_argument(
-        "-n", "--n-samples",
+        "-n",
+        "--n-samples",
         type=int,
         default=1,
         help="Number of samples per run (default: 1)",
     )
     parser.add_argument(
-        "-k", "--k-threshold",
+        "-k",
+        "--k-threshold",
         type=int,
         default=1,
         help="k for the Pass@k metric, 1 <= k <= n-samples (default: 1)",
     )
     parser.add_argument(
-        "-s", "--skip-existing",
+        "-s",
+        "--skip-existing",
         action="store_true",
         help="Skip if work directory already exists (resumable runs)",
     )
@@ -313,7 +333,9 @@ def main() -> int:
         include_with_solutions=args.include_with_solutions,
     )
     if not dataset_files:
-        print(f"ERROR: No dataset files found in {args.dataset_dir} matching 'cvdp_{args.dataset_version}_*.jsonl'")
+        print(
+            f"ERROR: No dataset files found in {args.dataset_dir} matching 'cvdp_{args.dataset_version}_*.jsonl'"
+        )
         if args.filter_str:
             print(f"       (with filter: '{args.filter_str}')")
         return 1
@@ -326,7 +348,9 @@ def main() -> int:
         targets.append((a, True))
 
     total_runs = len(dataset_files) * len(targets)
-    print(f"Found {len(dataset_files)} dataset file(s), {len(targets)} model/agent(s) => {total_runs} total runs\n")
+    print(
+        f"Found {len(dataset_files)} dataset file(s), {len(targets)} model/agent(s) => {total_runs} total runs\n"
+    )
 
     results: list[dict] = []
 
@@ -357,18 +381,22 @@ def main() -> int:
             passed, total = get_pass_stats(work_dir)
             pass_pct = 100.0 * passed / total if total else 0.0
 
-            status = f"{passed}/{total} ({pass_pct:.1f}%)" if total else "N/A (no results)"
+            status = (
+                f"{passed}/{total} ({pass_pct:.1f}%)" if total else "N/A (no results)"
+            )
             print(f"  [{label}] {status}")
 
-            results.append({
-                "dataset_file": dataset_file,
-                "variant": variant,
-                "model_or_agent": model_or_agent,
-                "work_dir": work_dir,
-                "passed": passed,
-                "total": total,
-                "pass_pct": pass_pct,
-            })
+            results.append(
+                {
+                    "dataset_file": dataset_file,
+                    "variant": variant,
+                    "model_or_agent": model_or_agent,
+                    "work_dir": work_dir,
+                    "passed": passed,
+                    "total": total,
+                    "pass_pct": pass_pct,
+                }
+            )
 
         print()
 

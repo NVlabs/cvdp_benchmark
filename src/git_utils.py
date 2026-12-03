@@ -40,9 +40,16 @@ def volume_has_owner(volume_name: str, owner: Optional[str]) -> bool:
     if not owner:
         return False
     result = subprocess.run(
-        ["docker", "volume", "inspect", "--format",
-         '{{index .Labels "' + VOLUME_OWNER_LABEL + '"}}', volume_name],
-        capture_output=True, text=True,
+        [
+            "docker",
+            "volume",
+            "inspect",
+            "--format",
+            '{{index .Labels "' + VOLUME_OWNER_LABEL + '"}}',
+            volume_name,
+        ],
+        capture_output=True,
+        text=True,
     )
     return result.returncode == 0 and result.stdout.strip() == owner
 
@@ -53,14 +60,26 @@ def create_owned_volume(volume_name: str, owner: str) -> None:
         raise ValueError("Workspace volume owner must be nonempty")
     existing = subprocess.run(
         ["docker", "volume", "ls", "--format", "{{.Name}}"],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     if volume_name in existing.stdout.splitlines():
-        raise RuntimeError(f"Refusing to reuse existing workspace volume: {volume_name}")
+        raise RuntimeError(
+            f"Refusing to reuse existing workspace volume: {volume_name}"
+        )
     subprocess.run(
-        ["docker", "volume", "create", "--label",
-         f"{VOLUME_OWNER_LABEL}={owner}", volume_name],
-        capture_output=True, text=True, check=True,
+        [
+            "docker",
+            "volume",
+            "create",
+            "--label",
+            f"{VOLUME_OWNER_LABEL}={owner}",
+            volume_name,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     # Docker create reuses existing names. Check the label in case another
     # process claimed the name after our existence check.
@@ -75,7 +94,8 @@ def cleanup_owned_volume(volume_name: str, owner: Optional[str]) -> bool:
             return False
         result = subprocess.run(
             ["docker", "volume", "rm", volume_name],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         return result.returncode == 0
     except OSError:
@@ -128,7 +148,9 @@ def is_remote_repo_reference(repo_url: str) -> bool:
     return "://" in repo_url or "@" in repo_url
 
 
-def resolve_heavy_repo_reference(repo_ref: Optional[str], repos_path: Optional[str]) -> Optional[str]:
+def resolve_heavy_repo_reference(
+    repo_ref: Optional[str], repos_path: Optional[str]
+) -> Optional[str]:
     """
     Resolve a context-heavy datapoint repo reference under CVDP_HEAVY_REPOS_PATH.
 
@@ -163,7 +185,9 @@ def get_repo_mirror_filename(repo_url: str) -> str:
     return f"{get_repo_hash(mirror_key)}.git"
 
 
-def workspace_copy_command(root_dir: Optional[str], workspace_dir: str = "/workspace") -> str:
+def workspace_copy_command(
+    root_dir: Optional[str], workspace_dir: str = "/workspace"
+) -> str:
     """Copy the selected checkout tree and its public heavy-task documentation.
 
     CVDP wrapper repositories keep task documentation alongside ``external/``.
@@ -173,16 +197,18 @@ def workspace_copy_command(root_dir: Optional[str], workspace_dir: str = "/works
     and must run under ``bash`` with ``set -e`` from the checked-out commit.
     """
     root = f"./{root_dir}/." if root_dir else "./."
-    copy = f"cp -a -- {shlex.quote(root)} {shlex.quote(workspace_dir.rstrip('/') + '/')}\n"
+    copy = (
+        f"cp -a -- {shlex.quote(root)} {shlex.quote(workspace_dir.rstrip('/') + '/')}\n"
+    )
     if root_dir != "external":
         return copy
     return (
-        'if [ ! -d ./external ] || [ -L ./external ]; then\n'
+        "if [ ! -d ./external ] || [ -L ./external ]; then\n"
         '  echo "Heavy workspace external/ must be a real directory" >&2; exit 1\n'
-        'fi\n'
+        "fi\n"
         + copy
         + f"_cvdp_workspace={shlex.quote(workspace_dir)}\n"
-        + '''if [ -e ./docs ] || [ -L ./docs ]; then
+        + """if [ -e ./docs ] || [ -L ./docs ]; then
   if [ ! -d ./docs ] || [ -L ./docs ]; then
     echo "Heavy workspace docs/ must be a real directory" >&2; exit 1
   fi
@@ -208,7 +234,7 @@ def workspace_copy_command(root_dir: Optional[str], workspace_dir: str = "/works
   mkdir -p "$_cvdp_workspace/docs"
   cp -a -- ./docs/. "$_cvdp_workspace/docs/"
 fi
-'''
+"""
     )
 
 
@@ -218,17 +244,17 @@ _PATCH_IMAGE_LOCK = Lock()
 class GitRepositoryManager:
     """
     Manages shared git repositories and Docker volumes for context-heavy agentic datapoints.
-    
+
     Key features:
     - Shared repository mirrors to avoid redundant disk usage
     - Docker volume creation and management
     - Thread-safe operations with per-repository locking
     """
-    
+
     def __init__(self, cache_dir: str):
         """
         Initialize the git repository manager.
-        
+
         Args:
             cache_dir: Base directory for storing git mirrors and logs
         """
@@ -236,14 +262,14 @@ class GitRepositoryManager:
         self.volume_owners: Dict[str, str] = {}
         self.mirrors_dir = os.path.join(cache_dir, "mirrors")
         self.logs_dir = os.path.join(cache_dir, "logs")
-        
+
         # Ensure directories exist
         os.makedirs(self.mirrors_dir, exist_ok=True)
         os.makedirs(self.logs_dir, exist_ok=True)
-        
+
         # Ensure patch_image Docker image exists
         self._ensure_patch_image()
-    
+
     def _ensure_patch_image(self):
         """
         Ensure the patch_image Docker image exists, building it if necessary.
@@ -255,58 +281,72 @@ class GitRepositoryManager:
                     ["docker", "images", "-q", "patch_image"],
                     capture_output=True,
                     text=True,
-                    check=True
+                    check=True,
                 )
-            
+
                 if not result.stdout.strip():
                     print("[INFO] Docker image 'patch_image' not found, building it...")
-                
+
                     # Create temporary dockerfile
-                    dockerfile_content = "FROM ubuntu:22.04\nRUN apt update && apt install -y git"
-                    dockerfile_path = os.path.join(self.cache_dir, "Dockerfile.patch_image")
-                
+                    dockerfile_content = (
+                        "FROM ubuntu:22.04\nRUN apt update && apt install -y git"
+                    )
+                    dockerfile_path = os.path.join(
+                        self.cache_dir, "Dockerfile.patch_image"
+                    )
+
                     with open(dockerfile_path, "w") as f:
                         f.write(dockerfile_content)
-                
+
                     # Build image
                     subprocess.run(
-                        ["docker", "build", "-t", "patch_image", "-f", dockerfile_path, self.cache_dir],
+                        [
+                            "docker",
+                            "build",
+                            "-t",
+                            "patch_image",
+                            "-f",
+                            dockerfile_path,
+                            self.cache_dir,
+                        ],
                         check=True,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE,
-                        text=True
+                        text=True,
                     )
                     print("[INFO] Successfully built patch_image")
                 else:
                     print("[INFO] Docker image 'patch_image' already exists")
-                
+
             except subprocess.CalledProcessError as e:
-                raise RuntimeError("Unable to prepare patch_image for repository workspaces") from e
-    
+                raise RuntimeError(
+                    "Unable to prepare patch_image for repository workspaces"
+                ) from e
+
     def _get_repo_hash(self, repo_url: str) -> str:
         """
         Generate a consistent hash for a repository URL to enable sharing.
-        
+
         Args:
             repo_url: Git repository URL
-            
+
         Returns:
             8-character hex hash of the repository URL
         """
         return get_repo_hash(repo_url)
-    
+
     def _normalize_repo_url(self, repo_url: str) -> str:
         """
         Normalize repository URL for consistent handling.
-        
+
         Args:
             repo_url: Original repository URL
-            
+
         Returns:
             Normalized repository URL (SSH vs HTTPS based on CLONE_HTTP env var)
         """
         return normalize_repo_url(repo_url)
-    
+
     def get_or_create_mirror(self, repo_url: str) -> str:
         """
         Get or create a shared mirror for the given repository URL.
@@ -334,33 +374,44 @@ class GitRepositoryManager:
             with _repo_locks[mirror_path]:
                 if not os.path.exists(mirror_path):
                     print(f"[INFO] Creating mirror from {source_kind} {abs_path}")
-                    with open(log_file, 'w') as logfile:
+                    with open(log_file, "w") as logfile:
                         try:
                             subprocess.run(
                                 clone_cmd,
                                 check=True,
                                 stdout=logfile,
                                 stderr=subprocess.STDOUT,
-                                text=True
+                                text=True,
                             )
                             # Allow the patch container to fetch by SHA (orphan commits are
                             # branch tips, so they're reachable from advertised refs)
                             subprocess.run(
-                                ["git", "config", "uploadpack.allowReachableSHA1InWant", "true"],
+                                [
+                                    "git",
+                                    "config",
+                                    "uploadpack.allowReachableSHA1InWant",
+                                    "true",
+                                ],
                                 cwd=mirror_path,
                                 check=True,
                                 stdout=logfile,
                                 stderr=subprocess.STDOUT,
-                                text=True
+                                text=True,
                             )
-                            print(f"[INFO] Successfully created mirror from {source_kind}: {mirror_path}")
+                            print(
+                                f"[INFO] Successfully created mirror from {source_kind}: {mirror_path}"
+                            )
                         except subprocess.CalledProcessError as e:
-                            print(f"[ERROR] Failed to mirror {source_kind} {abs_path}: {e}")
+                            print(
+                                f"[ERROR] Failed to mirror {source_kind} {abs_path}: {e}"
+                            )
                             if os.path.exists(mirror_path):
                                 shutil.rmtree(mirror_path, ignore_errors=True)
                             raise
                 else:
-                    print(f"[INFO] Using existing mirror for {source_kind}: {mirror_path}")
+                    print(
+                        f"[INFO] Using existing mirror for {source_kind}: {mirror_path}"
+                    )
 
             return os.path.abspath(mirror_path)
 
@@ -373,16 +424,18 @@ class GitRepositoryManager:
         # Use per-repository locking to prevent concurrent operations
         with _repo_locks[mirror_path]:
             if not os.path.exists(mirror_path):
-                print(f"[INFO] Cloning {normalized_url} into shared mirror at {mirror_path}")
+                print(
+                    f"[INFO] Cloning {normalized_url} into shared mirror at {mirror_path}"
+                )
 
-                with open(log_file, 'w') as logfile:
+                with open(log_file, "w") as logfile:
                     try:
                         subprocess.run(
                             ["git", "clone", "--mirror", normalized_url, mirror_path],
                             check=True,
                             stdout=logfile,
                             stderr=subprocess.STDOUT,
-                            text=True
+                            text=True,
                         )
                         print(f"[INFO] Successfully created mirror: {mirror_path}")
                     except subprocess.CalledProcessError as e:
@@ -394,40 +447,44 @@ class GitRepositoryManager:
             else:
                 # Update existing mirror
                 print(f"[INFO] Updating existing mirror: {mirror_path}")
-                with open(log_file, 'a') as logfile:
+                with open(log_file, "a") as logfile:
                     try:
-                        logfile.write(f"\n--- Update at {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+                        logfile.write(
+                            f"\n--- Update at {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n"
+                        )
                         subprocess.run(
                             ["git", "fetch", "--all"],
                             cwd=mirror_path,
                             check=True,
                             stdout=logfile,
                             stderr=subprocess.STDOUT,
-                            text=True
+                            text=True,
                         )
                     except subprocess.CalledProcessError as e:
                         print(f"[WARNING] Failed to update mirror {mirror_path}: {e}")
                         # Don't fail on update errors - use existing mirror
 
         return os.path.abspath(mirror_path)
-    
-    def create_volume_with_checkout(self, 
-                                  repo_url: str, 
-                                  commit_hash: str, 
-                                  volume_name: str,
-                                  patches: Optional[Dict[str, str]] = None,
-                                  root_dir: Optional[str] = None) -> bool:
+
+    def create_volume_with_checkout(
+        self,
+        repo_url: str,
+        commit_hash: str,
+        volume_name: str,
+        patches: Optional[Dict[str, str]] = None,
+        root_dir: Optional[str] = None,
+    ) -> bool:
         """
         Create a Docker volume with git checkout and optional patches applied.
         Uses the original file-based approach for better reliability.
-        
+
         Args:
             repo_url: Git repository URL
             commit_hash: Commit hash to checkout
             volume_name: Name for the Docker volume
             patches: Optional dict of file->patch_content mappings
             root_dir: Optional subdirectory to extract (e.g., "external")
-            
+
         Returns:
             True if successful, False otherwise
         """
@@ -441,36 +498,37 @@ class GitRepositoryManager:
             # Create temporary patch directory
             patch_dir = os.path.join(self.cache_dir, f"patches_{volume_name}")
             os.makedirs(patch_dir, exist_ok=True)
-            
+
             try:
                 # Prepare patch files using the original approach
                 self._prepare_patch_files(patch_dir, patches, root_dir)
-                
+
                 # Run the patch container using the original approach
                 success = self._run_patch_container(
                     commit_hash, patch_dir, mirror_path, volume_name, root_dir
                 )
-                
+
                 if success:
                     print(f"[INFO] Successfully prepared volume: {volume_name}")
-                    
+
                     # Fix ownership of files in the volume to match current user
                     # This is needed because the agent runs with --user $USER_ID:$GROUP_ID
                     self._fix_volume_ownership(volume_name)
-                    
+
                     prepared = True
                     return True
                 else:
                     return False
-                    
+
             finally:
                 # Clean up temporary patch directory
                 try:
                     import shutil
+
                     shutil.rmtree(patch_dir, ignore_errors=True)
                 except Exception:
                     pass
-            
+
         except (subprocess.CalledProcessError, RuntimeError, OSError) as e:
             print(f"[ERROR] Failed to create volume {volume_name}: {e}")
             return False
@@ -487,46 +545,54 @@ class GitRepositoryManager:
         """
         try:
             import os
+
             user_id = os.getuid()
             group_id = os.getgid()
-            
-            print(f"[INFO] Fixing ownership in volume {volume_name} to {user_id}:{group_id}")
-            
+
+            print(
+                f"[INFO] Fixing ownership in volume {volume_name} to {user_id}:{group_id}"
+            )
+
             # Use a container to change ownership of all files in the volume
             chown_cmd = [
-                "docker", "run", "--rm",
-                "-v", f"{volume_name}:/workspace",
+                "docker",
+                "run",
+                "--rm",
+                "-v",
+                f"{volume_name}:/workspace",
                 "ubuntu:22.04",
-                "chown", "-R", f"{user_id}:{group_id}", "/workspace"
+                "chown",
+                "-R",
+                f"{user_id}:{group_id}",
+                "/workspace",
             ]
-            
+
             result = subprocess.run(
-                chown_cmd,
-                check=True,
-                capture_output=True,
-                text=True
+                chown_cmd, check=True, capture_output=True, text=True
             )
-            
+
             print(f"[INFO] Successfully fixed ownership in volume {volume_name}")
-            
+
         except Exception as e:
             print(f"[WARNING] Failed to fix ownership in volume {volume_name}: {e}")
             # Don't fail the entire operation if ownership fix fails
-    
-    def _prepare_patch_files(self, patch_dir: str, patches: Optional[Dict[str, str]], root_dir: Optional[str]):
+
+    def _prepare_patch_files(
+        self, patch_dir: str, patches: Optional[Dict[str, str]], root_dir: Optional[str]
+    ):
         """
         Prepare patch files on disk using the original approach.
-        
+
         Args:
             patch_dir: Directory to store patch files
             patches: Optional dict of file->patch_content mappings
             root_dir: Optional subdirectory prefix for file paths
         """
         patch_path = os.path.join(patch_dir, "patch.diff")
-        
+
         # Create patch file
         if patches:
-            with open(patch_path, "w", encoding="utf-8", newline='\n') as f:
+            with open(patch_path, "w", encoding="utf-8", newline="\n") as f:
                 for file_path, patch_body in patches.items():
                     if not patch_body or not patch_body.strip():
                         continue
@@ -534,45 +600,57 @@ class GitRepositoryManager:
                     f.write(f"--- a/{filename}\n+++ b/{filename}\n{patch_body}\n\n")
         else:
             # Create empty patch file
-            with open(patch_path, 'w') as f:
-                f.write('')
-        
+            with open(patch_path, "w") as f:
+                f.write("")
+
         # Create safe patch application script
         patch_script = os.path.join(patch_dir, "safe-apply.sh")
         script = '#!/bin/bash\nPATCH="$1"\nif [ -s "$PATCH" ]; then\n\tgit apply -v "$PATCH"\nelse\n\techo "Patch is empty, skipping apply."\nfi'
-        
-        with open(patch_script, 'w', encoding="utf-8", newline='\n') as f:
+
+        with open(patch_script, "w", encoding="utf-8", newline="\n") as f:
             f.write(script)
-        
+
         # Make script executable
         os.chmod(patch_script, 0o755)
-    
-    def _run_patch_container(self, commit_hash: str, patch_dir: str, mirror_path: str, 
-                           volume_name: str, root_dir: Optional[str]) -> bool:
+
+    def _run_patch_container(
+        self,
+        commit_hash: str,
+        patch_dir: str,
+        mirror_path: str,
+        volume_name: str,
+        root_dir: Optional[str],
+    ) -> bool:
         """
         Run the patch container using the original approach.
-        
+
         Args:
             commit_hash: Commit hash to checkout
             patch_dir: Directory containing patch files
             mirror_path: Path to git mirror
             volume_name: Docker volume name
             root_dir: Optional subdirectory to copy
-            
+
         Returns:
             True if successful, False otherwise
         """
         try:
             log_file = os.path.join(patch_dir, "patch_log.txt")
-            
+
             # Build command using original approach
             patch_cmd = [
-                "docker", "run", "--rm",
-                "-v", f"{os.path.abspath(mirror_path)}:/repo:ro",
-                "-v", f"{os.path.abspath(patch_dir)}:/patch:ro",
-                "-v", f"{volume_name}:/workspace",
+                "docker",
+                "run",
+                "--rm",
+                "-v",
+                f"{os.path.abspath(mirror_path)}:/repo:ro",
+                "-v",
+                f"{os.path.abspath(patch_dir)}:/patch:ro",
+                "-v",
+                f"{volume_name}:/workspace",
                 "patch_image",
-                "bash", "-c",
+                "bash",
+                "-c",
                 "set -ex\n"
                 "mkdir /rundir\ncd /rundir\n"
                 "git config --global --add safe.directory /repo\n"
@@ -581,29 +659,27 @@ class GitRepositoryManager:
                 f"git fetch --depth 1 origin {shlex.quote(commit_hash)}\n"
                 f"git checkout {shlex.quote(commit_hash)}\n"
                 "bash /patch/safe-apply.sh /patch/patch.diff\n"
-                + workspace_copy_command(root_dir)
+                + workspace_copy_command(root_dir),
             ]
-            
+
             print(f"[INFO] Running patch container: {' '.join(patch_cmd)}")
-            
+
             # Execute with logging
-            with open(log_file, 'w') as logfile:
+            with open(log_file, "w") as logfile:
                 subprocess.run(
-                    patch_cmd, 
-                    check=True, 
-                    stdout=logfile, 
-                    stderr=subprocess.STDOUT, 
-                    text=True
+                    patch_cmd,
+                    check=True,
+                    stdout=logfile,
+                    stderr=subprocess.STDOUT,
+                    text=True,
                 )
-            
+
             return True
-            
+
         except subprocess.CalledProcessError as e:
             print(f"[ERROR] Patch container failed: {e}")
             return False
-    
 
-    
     def cleanup_volume(self, volume_name: str) -> bool:
         """Remove a volume only if this manager created and still owns it."""
         return cleanup_owned_volume(volume_name, self.volume_owners.get(volume_name))
@@ -611,10 +687,10 @@ class GitRepositoryManager:
     def volume_exists(self, volume_name: str) -> bool:
         """
         Check if a Docker volume exists.
-        
+
         Args:
             volume_name: Name of the volume to check
-            
+
         Returns:
             True if volume exists, False otherwise
         """
@@ -623,22 +699,20 @@ class GitRepositoryManager:
                 ["docker", "volume", "ls", "--format", "{{.Name}}"],
                 capture_output=True,
                 text=True,
-                check=True
+                check=True,
             )
             return volume_name in result.stdout.splitlines()
         except subprocess.CalledProcessError:
             return False
-    
-
 
 
 def get_git_manager(prefix: str) -> GitRepositoryManager:
     """
     Get a GitRepositoryManager instance for the given prefix.
-    
+
     Args:
         prefix: Base directory prefix for the benchmark run
-        
+
     Returns:
         GitRepositoryManager instance
     """

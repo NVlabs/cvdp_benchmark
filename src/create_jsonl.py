@@ -7,13 +7,13 @@
 
 import json
 
-def create_jsonl(filename : str, content : []):
 
+def create_jsonl(filename: str, content: []):
     value = ""
 
     # Convert to Lines
     for i in range(len(content)):
-        value += json.dumps(content [i]) + "\n"
+        value += json.dumps(content[i]) + "\n"
 
     with open(filename, "w+") as f:
         f.write(value)

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Standard verifier retry regressions with synthetic files and subprocesses."""
+
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,9 @@ import time
 import unittest
 
 
-VERIFIER = Path(__file__).resolve().parents[1] / "src/adapters/harbor/templates/verifier.py"
+VERIFIER = (
+    Path(__file__).resolve().parents[1] / "src/adapters/harbor/templates/verifier.py"
+)
 
 
 class StandardVerifierTest(unittest.TestCase):
@@ -25,7 +28,12 @@ class StandardVerifierTest(unittest.TestCase):
         self.tests = self.root / "tests"
         self.logs = self.root / "logs"
         self.control = self.root / "control"
-        for directory in (self.code / "rtl", self.tests / "src", self.logs, self.control):
+        for directory in (
+            self.code / "rtl",
+            self.tests / "src",
+            self.logs,
+            self.control,
+        ):
             directory.mkdir(parents=True, exist_ok=True)
         (self.code / "rtl/public.sv").write_text("synthetic public source")
         self.plan = self.tests / ".harbor_verifier_plan.json"
@@ -33,18 +41,41 @@ class StandardVerifierTest(unittest.TestCase):
 
     def write_plan(self, script="pass\n"):
         (self.tests / "src/check.py").write_text(script)
-        self.plan.write_text(json.dumps({"version": 1, "workspace_kind": "standard", "services": [{
-            "name": "check", "argv": [sys.executable, "/tests/src/check.py"],
-            "environment": {"CONTROL": str(self.control)},
-            "workdir": "/sandbox/workspace/code/rundir"}]}))
+        self.plan.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "workspace_kind": "standard",
+                    "services": [
+                        {
+                            "name": "check",
+                            "argv": [sys.executable, "/tests/src/check.py"],
+                            "environment": {"CONTROL": str(self.control)},
+                            "workdir": "/sandbox/workspace/code/rundir",
+                        }
+                    ],
+                }
+            )
+        )
 
     def command(self, logs=None):
-        return [sys.executable, str(VERIFIER), "--plan", str(self.plan),
-                "--code-root", str(self.code), "--tests-root", str(self.tests),
-                "--log-dir", str(self.logs if logs is None else logs)]
+        return [
+            sys.executable,
+            str(VERIFIER),
+            "--plan",
+            str(self.plan),
+            "--code-root",
+            str(self.code),
+            "--tests-root",
+            str(self.tests),
+            "--log-dir",
+            str(self.logs if logs is None else logs),
+        ]
 
     def verify(self, **kwargs):
-        return subprocess.run(self.command(), capture_output=True, text=True, timeout=10, **kwargs)
+        return subprocess.run(
+            self.command(), capture_output=True, text=True, timeout=10, **kwargs
+        )
 
     def reward(self):
         return json.loads((self.logs / "reward.json").read_text())["reward"]
@@ -59,9 +90,15 @@ class StandardVerifierTest(unittest.TestCase):
             "deadline = time.monotonic() + 15\n"
             "while not (control / 'release').exists():\n"
             "    if time.monotonic() > deadline: raise SystemExit(8)\n"
-            "    time.sleep(0.01)\n")
-        process = subprocess.Popen(self.command(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, start_new_session=True)
+            "    time.sleep(0.01)\n"
+        )
+        process = subprocess.Popen(
+            self.command(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
 
         def cleanup():
             try:
@@ -74,7 +111,10 @@ class StandardVerifierTest(unittest.TestCase):
         deadline = time.monotonic() + 5
         while not (self.control / "ready").exists():
             if process.poll() is not None:
-                self.fail("Verifier exited before service readiness: " + process.communicate()[1])
+                self.fail(
+                    "Verifier exited before service readiness: "
+                    + process.communicate()[1]
+                )
             if time.monotonic() > deadline:
                 self.fail("Verifier service did not become ready")
             time.sleep(0.01)
@@ -94,7 +134,9 @@ class StandardVerifierTest(unittest.TestCase):
         (self.control / "release").touch()
         _, errors = first.communicate(timeout=5)
         self.assertEqual(first.returncode, 0, errors)
-        self.assertEqual(self.reward(), 0, "Earlier success must not replace retry's zero")
+        self.assertEqual(
+            self.reward(), 0, "Earlier success must not replace retry's zero"
+        )
         self.write_plan()
         third = self.verify()
         self.assertEqual(third.returncode, 0, third.stderr)
@@ -136,7 +178,9 @@ class StandardVerifierTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.reward(), 1)
         self.assertFalse((self.logs / "artifacts/rtl/public.sv").exists())
-        self.assertEqual((self.logs / "artifacts/rtl/changing").read_text(), "new regular file")
+        self.assertEqual(
+            (self.logs / "artifacts/rtl/changing").read_text(), "new regular file"
+        )
         self.assertFalse((self.logs / "artifacts/src/check.py").exists())
 
     def test_output_symlinks_and_restrictive_umask_do_not_corrupt_other_files(self):
@@ -162,9 +206,13 @@ class StandardVerifierTest(unittest.TestCase):
     def test_overlapping_output_roots_are_rejected_before_project_writes(self):
         for logs in (self.code, self.code / "new-child", self.tests):
             with self.subTest(logs=logs):
-                result = subprocess.run(self.command(logs), capture_output=True, text=True, timeout=10)
+                result = subprocess.run(
+                    self.command(logs), capture_output=True, text=True, timeout=10
+                )
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual((self.code / "rtl/public.sv").read_text(), "synthetic public source")
+                self.assertEqual(
+                    (self.code / "rtl/public.sv").read_text(), "synthetic public source"
+                )
                 self.assertFalse((logs / "reward.json").exists())
 
 

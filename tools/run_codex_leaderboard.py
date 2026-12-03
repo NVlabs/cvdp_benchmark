@@ -58,32 +58,57 @@ SUBSETS = (
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse launcher options; benchmark sampling is fixed at n=1, k=1."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", default="gpt-6-astra",
-                        help="Codex model ID (default: %(default)s)")
-    parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS,
-                        help="Default: CVDP_CODEX_REASONING_EFFORT or xhigh")
-    parser.add_argument("--dataset-dir", type=Path,
-                        default=REPO_ROOT.parent / "cvdp-benchmark-dataset")
+    parser.add_argument(
+        "--model", default="gpt-6-astra", help="Codex model ID (default: %(default)s)"
+    )
+    parser.add_argument(
+        "--reasoning-effort",
+        choices=REASONING_EFFORTS,
+        help="Default: CVDP_CODEX_REASONING_EFFORT or xhigh",
+    )
+    parser.add_argument(
+        "--dataset-dir", type=Path, default=REPO_ROOT.parent / "cvdp-benchmark-dataset"
+    )
     parser.add_argument("--output", type=Path, help="New results directory")
     parser.add_argument("--agent-image", default="codex-agent")
     parser.add_argument("--commercial-agent-image", default="codex-agent-commercial")
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--commercial-threads", type=int, default=2)
-    parser.add_argument("--timeout", type=int, default=1800,
-                        help="Agent container timeout in seconds (default: 1800)")
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=1800,
+        help="Agent container timeout in seconds (default: 1800)",
+    )
     parser.add_argument("--table", choices=("all", "limited", "heavy"), default="all")
-    parser.add_argument("--oss-only", action="store_true",
-                        help="Exclude commercial subsets; Full is null")
-    parser.add_argument("--auth-mode", choices=("env", "host"),
-                        help="Default: CVDP_CODEX_AUTH_MODE or env")
-    parser.add_argument("--host-auth-file", type=Path,
-                        help="Host login auth.json to mount read-only")
-    parser.add_argument("--cadence-dir", type=Path,
-                        help="Optional host tools at /opt/cadence/installs for custom images")
-    parser.add_argument("--heavy-repos-path", type=Path,
-                        help="Override the heavy repository/bundle directory")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Check datasets and print commands without running them")
+    parser.add_argument(
+        "--oss-only",
+        action="store_true",
+        help="Exclude commercial subsets; Full is null",
+    )
+    parser.add_argument(
+        "--auth-mode",
+        choices=("env", "host"),
+        help="Default: CVDP_CODEX_AUTH_MODE or env",
+    )
+    parser.add_argument(
+        "--host-auth-file", type=Path, help="Host login auth.json to mount read-only"
+    )
+    parser.add_argument(
+        "--cadence-dir",
+        type=Path,
+        help="Optional host tools at /opt/cadence/installs for custom images",
+    )
+    parser.add_argument(
+        "--heavy-repos-path",
+        type=Path,
+        help="Override the heavy repository/bundle directory",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Check datasets and print commands without running them",
+    )
     args = parser.parse_args(argv)
     if min(args.threads, args.commercial_threads, args.timeout) < 1:
         parser.error("Threads and timeout must be positive")
@@ -95,7 +120,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def select_subsets(args: argparse.Namespace) -> tuple[Subset, ...]:
     """Select whole leaderboard tables, optionally retaining only their OSS rows."""
     return tuple(
-        subset for subset in SUBSETS
+        subset
+        for subset in SUBSETS
         if (args.table == "all" or subset.table == args.table)
         and (not args.oss_only or not subset.commercial)
     )
@@ -123,8 +149,10 @@ def _set_mount(env: dict[str, str], source: Path | None, target: str) -> None:
 
 
 def prepare_environment(
-    args: argparse.Namespace, base_env: dict[str, str],
-    dataset_dir: Path, subsets: tuple[Subset, ...],
+    args: argparse.Namespace,
+    base_env: dict[str, str],
+    dataset_dir: Path,
+    subsets: tuple[Subset, ...],
 ) -> dict[str, str]:
     """Resolve settings and explicit container passthrough without invoking tools."""
     env = base_env.copy()
@@ -143,16 +171,20 @@ def prepare_environment(
     env["CVDP_CODEX_AUTH_MODE"] = mode
     env["DOCKER_TIMEOUT_AGENT"] = str(args.timeout)
     names = set(filter(None, re.split(r"[,;\s]+", env.get("CVDP_AGENT_ENV", ""))))
-    names.update(("CVDP_CODEX_MODEL", "CVDP_CODEX_REASONING_EFFORT",
-                  "CVDP_CODEX_AUTH_MODE"))
+    names.update(
+        ("CVDP_CODEX_MODEL", "CVDP_CODEX_REASONING_EFFORT", "CVDP_CODEX_AUTH_MODE")
+    )
     if mode == "host":
         for name in ("CODEX_API_KEY", "OPENAI_API_KEY"):
             env.pop(name, None)
             names.discard(name)
         host_home = Path(env.get("HOME") or str(Path.home()))
         default_auth = Path(env.get("CODEX_HOME") or host_home / ".codex") / "auth.json"
-        auth_file = (args.host_auth_file or _mount_source(env, "/host-codex/auth.json")
-                     or default_auth)
+        auth_file = (
+            args.host_auth_file
+            or _mount_source(env, "/host-codex/auth.json")
+            or default_auth
+        )
         _set_mount(env, auth_file, "/host-codex/auth.json")
     else:
         # Switching from host authentication must not expose the old login.
@@ -176,8 +208,9 @@ def prepare_environment(
         default_repos = dataset_dir / (
             f"cvdp_{DATASET_VERSION}_agentic_heavy_code_generation_public"
         )
-        repos_path = (args.heavy_repos_path or env.get("CVDP_HEAVY_REPOS_PATH")
-                      or default_repos)
+        repos_path = (
+            args.heavy_repos_path or env.get("CVDP_HEAVY_REPOS_PATH") or default_repos
+        )
         env["CVDP_HEAVY_REPOS_PATH"] = str(Path(repos_path).expanduser().resolve())
     return env
 
@@ -242,8 +275,11 @@ def validate_runtime(
             )
     else:
         auth_file = _mount_source(env, "/host-codex/auth.json")
-        if (not auth_file or not auth_file.is_file()
-                or not os.access(auth_file, os.R_OK)):
+        if (
+            not auth_file
+            or not auth_file.is_file()
+            or not os.access(auth_file, os.R_OK)
+        ):
             raise ValueError(
                 "Host login requires a readable auth.json; use --host-auth-file"
             )
@@ -253,19 +289,24 @@ def validate_runtime(
         for s in subsets
     }
     if any(not s.commercial for s in subsets):
-        images.update((env.get("OSS_SIM_IMAGE") or "nvidia/cvdp-sim:v1.0.0",
-                       env.get("OSS_PNR_IMAGE") or "nvidia/cvdp-sim:v1.0.0"))
+        images.update(
+            (
+                env.get("OSS_SIM_IMAGE") or "nvidia/cvdp-sim:v1.0.0",
+                env.get("OSS_PNR_IMAGE") or "nvidia/cvdp-sim:v1.0.0",
+            )
+        )
     if any(s.commercial for s in subsets):
         cadence_dir = _mount_source(env, "/opt/cadence/installs")
         if cadence_dir is not None and not cadence_dir.is_dir():
-            raise ValueError(
-                f"Cadence mount directory not found: {cadence_dir}"
-            )
+            raise ValueError(f"Cadence mount directory not found: {cadence_dir}")
         images.add(env.get("VERIF_EDA_IMAGE") or "cvdp-cadence-verif:latest")
     for image in sorted(images):
         result = subprocess.run(
-            ["docker", "image", "inspect", image], env=env,
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            ["docker", "image", "inspect", image],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
         )
         if result.returncode:
             raise ValueError(
@@ -279,12 +320,21 @@ def build_command(
     """Always use run_samples so each subset produces a composite report."""
     image = args.commercial_agent_image if subset.commercial else args.agent_image
     command = [
-        sys.executable, "run_samples.py",
-        "-f", str(dataset_dir / f"cvdp_{DATASET_VERSION}_{subset.name}.jsonl"),
-        "-l", "-g", image,
-        "-n", "1", "-k", "1",
-        "-t", str(args.commercial_threads if subset.commercial else args.threads),
-        "-p", str(output / subset.name),
+        sys.executable,
+        "run_samples.py",
+        "-f",
+        str(dataset_dir / f"cvdp_{DATASET_VERSION}_{subset.name}.jsonl"),
+        "-l",
+        "-g",
+        image,
+        "-n",
+        "1",
+        "-k",
+        "1",
+        "-t",
+        str(args.commercial_threads if subset.commercial else args.threads),
+        "-p",
+        str(output / subset.name),
     ]
     if subset.name.startswith("nonagentic_"):
         command.append("--force-agentic")
@@ -301,7 +351,9 @@ def file_sha256(path: Path) -> str:
 
 
 def stage_inputs(
-    dataset_dir: Path, output: Path, fingerprints: dict[str, str],
+    dataset_dir: Path,
+    output: Path,
+    fingerprints: dict[str, str],
 ) -> Path:
     """Keep transformations beside private copies, outside the dataset checkout."""
     inputs = output / "inputs"
@@ -316,10 +368,13 @@ def stage_inputs(
         copied_hash = file_sha256(destination)
         if copied_hash != expected_hash or file_sha256(source) != expected_hash:
             raise ValueError(f"Dataset changed during preflight: {filename}")
-        manifest.append({
-            "filename": filename, "source_sha256": expected_hash,
-            "staged_sha256": copied_hash,
-        })
+        manifest.append(
+            {
+                "filename": filename,
+                "source_sha256": expected_hash,
+                "staged_sha256": copied_hash,
+            }
+        )
     (output / "input_manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
@@ -327,7 +382,9 @@ def stage_inputs(
 
 
 def verify_source_inputs(
-    dataset_dir: Path, output: Path, fingerprints: dict[str, str],
+    dataset_dir: Path,
+    output: Path,
+    fingerprints: dict[str, str],
 ) -> None:
     """Record source integrity even when a subset run fails or is interrupted."""
     results = []
@@ -336,10 +393,14 @@ def verify_source_inputs(
             actual_hash = file_sha256(dataset_dir / filename)
         except OSError:
             actual_hash = None
-        results.append({
-            "filename": filename, "expected_sha256": expected_hash,
-            "actual_sha256": actual_hash, "unchanged": actual_hash == expected_hash,
-        })
+        results.append(
+            {
+                "filename": filename,
+                "expected_sha256": expected_hash,
+                "actual_sha256": actual_hash,
+                "unchanged": actual_hash == expected_hash,
+            }
+        )
     (output / "input_integrity.json").write_text(
         json.dumps(results, indent=2) + "\n", encoding="utf-8"
     )
@@ -352,8 +413,11 @@ def check_reports(prefix: Path, expected_ids: set[str]) -> None:
     report = json.loads((prefix / "sample_1" / "report.json").read_text())
     composite = json.loads((prefix / "composite_report.json").read_text())
     metadata = composite["metadata"]
-    if (len(composite["samples"]) != 1 or metadata["n_samples"] != 1
-            or metadata["k_threshold"] != 1):
+    if (
+        len(composite["samples"]) != 1
+        or metadata["n_samples"] != 1
+        or metadata["k_threshold"] != 1
+    ):
         raise ValueError(f"{prefix}: expected exactly one sample with n=1, k=1")
     snapshots = []
     for data in (report, composite["samples"][0]):
@@ -362,12 +426,18 @@ def check_reports(prefix: Path, expected_ids: set[str]) -> None:
         for group in ("passing_tests", "failing_tests"):
             for row in details[group]:
                 test_id, index = row["test_id"], row.get("test_index", 0)
-                if (not isinstance(test_id, str) or not test_id
-                        or type(index) is not int or index < 0):
+                if (
+                    not isinstance(test_id, str)
+                    or not test_id
+                    or type(index) is not int
+                    or index < 0
+                ):
                     raise ValueError(f"{prefix}: invalid service identity in report")
                 key = (test_id, index)
                 if key in services:
-                    raise ValueError(f"{prefix}: duplicate or conflicting service result")
+                    raise ValueError(
+                        f"{prefix}: duplicate or conflicting service result"
+                    )
                 # Composite generation may add missing difficulty annotations.
                 normalized = {k: v for k, v in row.items() if k != "difficulty"}
                 services[key] = (group, normalized)
@@ -377,8 +447,9 @@ def check_reports(prefix: Path, expected_ids: set[str]) -> None:
                 f"{prefix}: incomplete report: {len(expected_ids - ids)} missing "
                 f"and {len(ids - expected_ids)} unexpected problems"
             )
-        summary = {k: v for k, v in data.items()
-                   if k not in {"test_details", "sample_index"}}
+        summary = {
+            k: v for k, v in data.items() if k not in {"test_details", "sample_index"}
+        }
         snapshots.append((services, summary))
     if snapshots[0] != snapshots[1]:
         raise ValueError(f"{prefix}: sample and composite reports disagree")
@@ -397,7 +468,11 @@ def main(argv: list[str] | None = None) -> int:
     """Preflight all selected inputs, then evaluate each subset sequentially."""
     args = parse_args(argv)
     path_options = (
-        "dataset_dir", "output", "host_auth_file", "cadence_dir", "heavy_repos_path"
+        "dataset_dir",
+        "output",
+        "host_auth_file",
+        "cadence_dir",
+        "heavy_repos_path",
     )
     for name in path_options:
         value = getattr(args, name)
@@ -410,10 +485,15 @@ def main(argv: list[str] | None = None) -> int:
         env = prepare_environment(args, base_env, args.dataset_dir, subsets)
         effort = env["CVDP_CODEX_REASONING_EFFORT"]
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", args.model)
-        output = (args.output or REPO_ROOT / "results" / (
-            f"codex_{slug}_{effort}_{DATASET_VERSION}_"
-            + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        )).resolve()
+        output = (
+            args.output
+            or REPO_ROOT
+            / "results"
+            / (
+                f"codex_{slug}_{effort}_{DATASET_VERSION}_"
+                + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            )
+        ).resolve()
         if output == args.dataset_dir or args.dataset_dir in output.parents:
             raise ValueError("Output must be outside the source dataset directory")
         if output.exists():
@@ -430,23 +510,33 @@ def main(argv: list[str] | None = None) -> int:
         if repo_refs:
             validate_heavy_repos(repo_refs, Path(env["CVDP_HEAVY_REPOS_PATH"]))
 
-        print(f"Codex model: {args.model}; reasoning: {effort}; "
-              f"agent timeout: {args.timeout}s")
-        print(f"Pass@1, n=1; {sum(s.count for s in subsets)} problems; "
-              f"output: {output}")
-        print(f"Container auth: {env['CVDP_CODEX_AUTH_MODE']}; "
-              f"passthrough names: {env['CVDP_AGENT_ENV']}")
+        print(
+            f"Codex model: {args.model}; reasoning: {effort}; "
+            f"agent timeout: {args.timeout}s"
+        )
+        print(
+            f"Pass@1, n=1; {sum(s.count for s in subsets)} problems; output: {output}"
+        )
+        print(
+            f"Container auth: {env['CVDP_CODEX_AUTH_MODE']}; "
+            f"passthrough names: {env['CVDP_AGENT_ENV']}"
+        )
         if not args.dry_run:
             validate_runtime(args, env, subsets)
             output.mkdir(mode=0o700, parents=True, exist_ok=False)
             stage_inputs(args.dataset_dir, output, fingerprints)
             settings = {
-                "model": args.model, "reasoning_effort": effort,
-                "dataset_version": DATASET_VERSION, "n_samples": 1, "k_threshold": 1,
+                "model": args.model,
+                "reasoning_effort": effort,
+                "dataset_version": DATASET_VERSION,
+                "n_samples": 1,
+                "k_threshold": 1,
                 "agent_image": args.agent_image,
                 "commercial_agent_image": args.commercial_agent_image,
-                "threads": args.threads, "commercial_threads": args.commercial_threads,
-                "agent_timeout": args.timeout, "auth_mode": env["CVDP_CODEX_AUTH_MODE"],
+                "threads": args.threads,
+                "commercial_threads": args.commercial_threads,
+                "agent_timeout": args.timeout,
+                "auth_mode": env["CVDP_CODEX_AUTH_MODE"],
                 "subsets": [s.name for s in subsets],
             }
             (output / "run_settings.json").write_text(
@@ -466,8 +556,10 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             if not args.dry_run:
                 verify_source_inputs(args.dataset_dir, output, fingerprints)
-        print("Use each composite_report.txt for scores; "
-              "keep the two leaderboard tables separate.")
+        print(
+            "Use each composite_report.txt for scores; "
+            "keep the two leaderboard tables separate."
+        )
         if any(s.table == "limited" for s in subsets):
             print("Limited context: Full pools 649 problems; OSS pools 394.")
         if any(s.table == "heavy" for s in subsets):
@@ -476,7 +568,11 @@ def main(argv: list[str] | None = None) -> int:
             print("OSS-only: resolved_full=null; Commercial Tool=N/A.")
         return 0
     except (
-        OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.CalledProcessError,
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

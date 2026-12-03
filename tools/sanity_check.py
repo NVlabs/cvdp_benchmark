@@ -62,7 +62,7 @@ def variant_name(dataset_file: str) -> str:
     prefix = f"cvdp_{DATASET_VERSION}_"
     name = base
     if name.startswith(prefix):
-        name = name[len(prefix):]
+        name = name[len(prefix) :]
     if name.endswith("_with_solutions.jsonl"):
         name = name[: -len("_with_solutions.jsonl")]
     return name
@@ -73,19 +73,27 @@ def work_dir_name(variant: str, mode: str) -> str:
     return f"work_sanity_{variant}_{mode}"
 
 
-def run_benchmark(dataset_file: str, work_dir: str, threads: int, no_patch: bool) -> bool:
+def run_benchmark(
+    dataset_file: str, work_dir: str, threads: int, no_patch: bool
+) -> bool:
     """
     Invoke run_samples.py with k=1, n=1 for the given dataset.
 
     Returns True if the subprocess succeeded, False otherwise.
     """
     cmd = [
-        sys.executable, "run_samples.py",
-        "-k", "1",
-        "-n", "1",
-        "-t", str(threads),
-        "-f", dataset_file,
-        "-p", work_dir,
+        sys.executable,
+        "run_samples.py",
+        "-k",
+        "1",
+        "-n",
+        "1",
+        "-t",
+        str(threads),
+        "-f",
+        dataset_file,
+        "-p",
+        work_dir,
     ]
     if no_patch:
         cmd.append("-d")
@@ -146,15 +154,22 @@ def get_pass_stats(work_dir: str) -> tuple[int, int, list[dict], list[dict]]:
     return passed, total, failing_tests, passing_tests
 
 
-def build_rerun_cmd(dataset_file: str, work_dir: str, threads: int, no_patch: bool, test_id: str) -> str:
+def build_rerun_cmd(
+    dataset_file: str, work_dir: str, threads: int, no_patch: bool, test_id: str
+) -> str:
     """Build the re-run command for a single failing/unexpected-passing test."""
     parts = [
         "./run_samples.py",
-        "-k", "1",
-        "-n", "1",
-        "-t", str(threads),
-        "-f", dataset_file,
-        "-p", work_dir,
+        "-k",
+        "1",
+        "-n",
+        "1",
+        "-t",
+        str(threads),
+        "-f",
+        dataset_file,
+        "-p",
+        work_dir,
     ]
     if no_patch:
         parts.append("-d")
@@ -179,13 +194,15 @@ def main() -> int:
         help=f"Directory containing dataset files (default: {DEFAULT_DATASET_DIR})",
     )
     parser.add_argument(
-        "-t", "--threads",
+        "-t",
+        "--threads",
         type=int,
         default=4,
         help="Number of parallel threads to pass to run_samples.py (default: 4)",
     )
     parser.add_argument(
-        "-s", "--skip-existing",
+        "-s",
+        "--skip-existing",
         action="store_true",
         help="Skip variants where the work directory already exists (resumable runs)",
     )
@@ -200,7 +217,8 @@ def main() -> int:
         help="Only run no-patch mode checks (skip golden)",
     )
     parser.add_argument(
-        "-f", "--filter",
+        "-f",
+        "--filter",
         dest="filter_str",
         default=None,
         help="Substring filter on dataset filename (e.g. 'nonagentic')",
@@ -221,7 +239,9 @@ def main() -> int:
     else:
         dataset_files = discover_datasets(args.dataset_dir, args.filter_str)
         if not dataset_files:
-            print(f"ERROR: No dataset files found in {args.dataset_dir} matching '{DATASET_GLOB}'")
+            print(
+                f"ERROR: No dataset files found in {args.dataset_dir} matching '{DATASET_GLOB}'"
+            )
             if args.filter_str:
                 print(f"       (with filter: '{args.filter_str}')")
             return 1
@@ -233,7 +253,9 @@ def main() -> int:
         modes.append(("nopatch", True))
 
     total_runs = len(dataset_files) * len(modes)
-    print(f"Found {len(dataset_files)} dataset file(s), {len(modes)} mode(s) => {total_runs} total runs\n")
+    print(
+        f"Found {len(dataset_files)} dataset file(s), {len(modes)} mode(s) => {total_runs} total runs\n"
+    )
 
     # Track failures for final report
     failures: list[dict] = []
@@ -248,7 +270,9 @@ def main() -> int:
 
             # Skip if requested and work dir exists
             if args.skip_existing and os.path.exists(work_dir):
-                print(f"  [{mode_label.upper()}] Skipping (work dir exists): {work_dir}")
+                print(
+                    f"  [{mode_label.upper()}] Skipping (work dir exists): {work_dir}"
+                )
             else:
                 print(f"  [{mode_label.upper()}] Starting run -> {work_dir}")
                 run_benchmark(dataset_file, work_dir, args.threads, no_patch)
@@ -257,51 +281,63 @@ def main() -> int:
             passed, total, failing_tests, passing_tests = get_pass_stats(work_dir)
 
             if total == 0:
-                print(f"  [{mode_label.upper()}] WARNING: 0 total problems found in report (run may have failed)")
-                failures.append({
-                    "mode": mode_label,
-                    "dataset_file": dataset_file,
-                    "work_dir": work_dir,
-                    "passed": 0,
-                    "total": 0,
-                    "bad_tests": [],
-                    "no_patch": no_patch,
-                    "error": "No results found",
-                })
+                print(
+                    f"  [{mode_label.upper()}] WARNING: 0 total problems found in report (run may have failed)"
+                )
+                failures.append(
+                    {
+                        "mode": mode_label,
+                        "dataset_file": dataset_file,
+                        "work_dir": work_dir,
+                        "passed": 0,
+                        "total": 0,
+                        "bad_tests": [],
+                        "no_patch": no_patch,
+                        "error": "No results found",
+                    }
+                )
                 continue
 
             pct = 100.0 * passed / total if total else 0.0
 
             if mode_label == "golden":
-                ok = (passed == total)
+                ok = passed == total
                 bad_tests = failing_tests
                 status = "PASS" if ok else "FAIL"
-                print(f"  [{mode_label.upper()}] {status}: {passed}/{total} ({pct:.1f}%) passed")
+                print(
+                    f"  [{mode_label.upper()}] {status}: {passed}/{total} ({pct:.1f}%) passed"
+                )
                 if not ok:
-                    failures.append({
-                        "mode": "golden",
-                        "dataset_file": dataset_file,
-                        "work_dir": work_dir,
-                        "passed": passed,
-                        "total": total,
-                        "bad_tests": bad_tests,
-                        "no_patch": no_patch,
-                    })
+                    failures.append(
+                        {
+                            "mode": "golden",
+                            "dataset_file": dataset_file,
+                            "work_dir": work_dir,
+                            "passed": passed,
+                            "total": total,
+                            "bad_tests": bad_tests,
+                            "no_patch": no_patch,
+                        }
+                    )
             else:  # nopatch
-                ok = (passed == 0)
+                ok = passed == 0
                 bad_tests = passing_tests
                 status = "PASS" if ok else "FAIL"
-                print(f"  [{mode_label.upper()}] {status}: {passed}/{total} ({pct:.1f}%) passed (expected 0)")
+                print(
+                    f"  [{mode_label.upper()}] {status}: {passed}/{total} ({pct:.1f}%) passed (expected 0)"
+                )
                 if not ok:
-                    failures.append({
-                        "mode": "nopatch",
-                        "dataset_file": dataset_file,
-                        "work_dir": work_dir,
-                        "passed": passed,
-                        "total": total,
-                        "bad_tests": bad_tests,
-                        "no_patch": no_patch,
-                    })
+                    failures.append(
+                        {
+                            "mode": "nopatch",
+                            "dataset_file": dataset_file,
+                            "work_dir": work_dir,
+                            "passed": passed,
+                            "total": total,
+                            "bad_tests": bad_tests,
+                            "no_patch": no_patch,
+                        }
+                    )
 
         print()
 
@@ -349,7 +385,9 @@ def main() -> int:
                 print(f"  Re-run commands (for debugging):")
                 for t in bad_tests:
                     tid = t.get("test_id", "?")
-                    cmd = build_rerun_cmd(failure["dataset_file"], work_dir, args.threads, no_patch, tid)
+                    cmd = build_rerun_cmd(
+                        failure["dataset_file"], work_dir, args.threads, no_patch, tid
+                    )
                     print(f"    {cmd}")
         else:
             pct = 100.0 * passed / total if total else 0.0
@@ -371,7 +409,9 @@ def main() -> int:
                 print(f"  Re-run commands:")
                 for t in bad_tests:
                     tid = t.get("test_id", "?")
-                    cmd = build_rerun_cmd(failure["dataset_file"], work_dir, args.threads, no_patch, tid)
+                    cmd = build_rerun_cmd(
+                        failure["dataset_file"], work_dir, args.threads, no_patch, tid
+                    )
                     print(f"    {cmd}")
 
         print()

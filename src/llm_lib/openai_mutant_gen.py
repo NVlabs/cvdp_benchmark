@@ -6,8 +6,7 @@ from src.config_manager import config
 
 
 class OpenAI_Mutant(OpenAI_Instance):
-
-    def __init__(self, model = None):
+    def __init__(self, model=None):
         if model is None:
             model = config.get("DEFAULT_MODEL")
 
@@ -43,8 +42,7 @@ class OpenAI_Mutant(OpenAI_Instance):
 
         super().__init__(context=context, model=model)
 
-    def mutate (self, input_file = ""):
-
+    def mutate(self, input_file=""):
         try:
             prompt = f"""
                 Perform the mutations in the following RTL:\n {input_file}.

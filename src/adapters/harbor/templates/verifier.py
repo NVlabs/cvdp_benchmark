@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Run standard verifier plans; overlapping retries invalidate prior rewards."""
+
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -62,8 +63,12 @@ def _remove_entry(parent, name):
 def _atomic_file(directory, name, contents):
     """Publish host-readable grading output without following output symlinks."""
     temporary = f".{name}.{uuid.uuid4().hex}.tmp"
-    descriptor = os.open(temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                         0o600, dir_fd=directory)
+    descriptor = os.open(
+        temporary,
+        os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=directory,
+    )
     try:
         if contents:
             os.write(descriptor, contents)
@@ -87,7 +92,11 @@ def _current_reward(directory, descriptor):
     except FileNotFoundError:
         return False
     original = os.fstat(descriptor)
-    return stat.S_ISREG(current.st_mode) and (current.st_dev, current.st_ino) == (original.st_dev, original.st_ino)
+    return stat.S_ISREG(current.st_mode) and (current.st_dev, current.st_ino) == (
+        original.st_dev,
+        original.st_ino,
+    )
+
 
 def _map(value, code_root, tests_root):
     return value.replace(CODE_ROOT, str(code_root)).replace(TEST_ROOT, str(tests_root))
@@ -98,7 +107,10 @@ def save_artifacts(code_root, artifact_root):
     artifact_root.mkdir(parents=True, exist_ok=True)
     for path in code_root.rglob("*"):
         relative = path.relative_to(code_root)
-        if any((code_root / parent).is_symlink() for parent in (relative, *relative.parents)):
+        if any(
+            (code_root / parent).is_symlink()
+            for parent in (relative, *relative.parents)
+        ):
             continue
         if not path.is_file():
             continue
@@ -108,10 +120,15 @@ def save_artifacts(code_root, artifact_root):
 
 
 def run_verifier(plan_path, code_root, tests_root, log_dir):
-    code_root, tests_root, log_dir = (Path(os.path.abspath(path)) for path in (code_root, tests_root, log_dir))
+    code_root, tests_root, log_dir = (
+        Path(os.path.abspath(path)) for path in (code_root, tests_root, log_dir)
+    )
     roots = (code_root, tests_root, log_dir)
-    if any(first == second or first in second.parents or second in first.parents
-           for index, first in enumerate(roots) for second in roots[index + 1:]):
+    if any(
+        first == second or first in second.parents or second in first.parents
+        for index, first in enumerate(roots)
+        for second in roots[index + 1 :]
+    ):
         raise ValueError("Code, tests, and verifier logs must have separate roots")
     with _directory(log_dir, create=True) as logs:
         # A retry atomically detaches the earlier reward inode before trying
@@ -119,16 +136,27 @@ def run_verifier(plan_path, code_root, tests_root, log_dir):
         reward = _atomic_file(logs, "reward.json", REWARD_ZERO)
         lock = None
         try:
-            lock = os.open(".standard-verifier.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
-                           0o600, dir_fd=logs)
+            lock = os.open(
+                ".standard-verifier.lock",
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=logs,
+            )
             if not stat.S_ISREG(os.fstat(lock).st_mode):
                 raise ValueError("Invalid standard verifier lock")
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise RuntimeError("Standard verification is already running; overlapping retry fails closed") from None
+                raise RuntimeError(
+                    "Standard verification is already running; overlapping retry fails closed"
+                ) from None
             plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
-            if not isinstance(plan, dict) or plan.get("version") != 1 or not isinstance(plan.get("services"), list) or not plan["services"]:
+            if (
+                not isinstance(plan, dict)
+                or plan.get("version") != 1
+                or not isinstance(plan.get("services"), list)
+                or not plan["services"]
+            ):
                 raise ValueError("Missing or invalid nonempty verifier plan")
             with _directory(code_root), _directory(tests_root):
                 # Capture a fresh snapshot only after acquiring the lock.
@@ -153,22 +181,52 @@ def run_verifier(plan_path, code_root, tests_root, log_dir):
                         return False
                     argv = service.get("argv")
                     environment = service.get("environment")
-                    if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
+                    if (
+                        not isinstance(argv, list)
+                        or not argv
+                        or not all(isinstance(value, str) for value in argv)
+                    ):
                         raise ValueError("Verifier argv must be a nonempty string list")
-                    if not isinstance(environment, dict) or not all(isinstance(key, str) and isinstance(value, str) for key, value in environment.items()):
-                        raise ValueError("Verifier environment must contain string keys and values")
+                    if not isinstance(environment, dict) or not all(
+                        isinstance(key, str) and isinstance(value, str)
+                        for key, value in environment.items()
+                    ):
+                        raise ValueError(
+                            "Verifier environment must contain string keys and values"
+                        )
                     if service.get("workdir") != f"{CODE_ROOT}/rundir":
-                        raise ValueError("Verifier workdir must match native /code/rundir")
+                        raise ValueError(
+                            "Verifier workdir must match native /code/rundir"
+                        )
                     argv = [_map(value, code_root, tests_root) for value in argv]
                     cwd = code_root / "rundir"
                     cwd.mkdir(parents=True, exist_ok=True)
                     env = os.environ.copy()
-                    env.update({key: _map(value, code_root, tests_root) for key, value in environment.items()})
-                    print(f"Running verifier service {service['name']}: {argv!r}", flush=True)
+                    env.update(
+                        {
+                            key: _map(value, code_root, tests_root)
+                            for key, value in environment.items()
+                        }
+                    )
+                    print(
+                        f"Running verifier service {service['name']}: {argv!r}",
+                        flush=True,
+                    )
                     # Keep the lock in the service if the verifier parent is
                     # killed by a timeout while the service is still running.
-                    result = subprocess.run(argv, cwd=cwd, env=env, check=False, pass_fds=(lock,))
-                    command_log.write(json.dumps({"service": service["name"], "argv": argv, "returncode": result.returncode}) + "\n")
+                    result = subprocess.run(
+                        argv, cwd=cwd, env=env, check=False, pass_fds=(lock,)
+                    )
+                    command_log.write(
+                        json.dumps(
+                            {
+                                "service": service["name"],
+                                "argv": argv,
+                                "returncode": result.returncode,
+                            }
+                        )
+                        + "\n"
+                    )
                     command_log.flush()
                     passed = passed and result.returncode == 0
             if passed and _current_reward(logs, reward):

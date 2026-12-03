@@ -145,47 +145,65 @@ class CodexLeaderboardTest(unittest.TestCase):
                 self.assertNotIn("--force-agentic-include-harness", command)
 
     def test_environment_sets_model_reasoning_timeout_and_forwards_credentials(self):
-        _, _, env = self.prepare(additions={
-            "OPENAI_API_KEY": "dummy-openai-secret",
-            "CVDP_AGENT_ENV": "EXISTING_FLAG",
-            "EXISTING_FLAG": "preserved",
-        })
+        _, _, env = self.prepare(
+            additions={
+                "OPENAI_API_KEY": "dummy-openai-secret",
+                "CVDP_AGENT_ENV": "EXISTING_FLAG",
+                "EXISTING_FLAG": "preserved",
+            }
+        )
         self.assertEqual(env["CVDP_CODEX_MODEL"], "gpt-6-astra")
         self.assertEqual(env["CVDP_CODEX_REASONING_EFFORT"], "xhigh")
         self.assertEqual(env["CVDP_CODEX_AUTH_MODE"], "env")
         self.assertEqual(env["DOCKER_TIMEOUT_AGENT"], "1800")
         self.assertEqual(env["OPENAI_API_KEY"], "dummy-openai-secret")
         forwarded = set(env["CVDP_AGENT_ENV"].split(","))
-        self.assertTrue({
-            "CVDP_CODEX_MODEL", "CVDP_CODEX_REASONING_EFFORT",
-            "CVDP_CODEX_AUTH_MODE", "OPENAI_API_KEY", "EXISTING_FLAG",
-        }.issubset(forwarded))
+        self.assertTrue(
+            {
+                "CVDP_CODEX_MODEL",
+                "CVDP_CODEX_REASONING_EFFORT",
+                "CVDP_CODEX_AUTH_MODE",
+                "OPENAI_API_KEY",
+                "EXISTING_FLAG",
+            }.issubset(forwarded)
+        )
         self.assertEqual(env["EXISTING_FLAG"], "preserved")
 
     def test_explicit_settings_override_environment_and_preserve_key_precedence(self):
         additions = {
-            "CODEX_API_KEY": "preferred-key", "OPENAI_API_KEY": "fallback-key",
+            "CODEX_API_KEY": "preferred-key",
+            "OPENAI_API_KEY": "fallback-key",
             "CVDP_CODEX_REASONING_EFFORT": "high",
         }
         _, _, env = self.prepare(additions=additions)
         self.assertEqual(env["CVDP_CODEX_REASONING_EFFORT"], "high")
-        _, _, env = self.prepare([
-            "--model", "operator-selected-model", "--reasoning-effort", "medium",
-            "--timeout", "2400",
-        ], additions)
+        _, _, env = self.prepare(
+            [
+                "--model",
+                "operator-selected-model",
+                "--reasoning-effort",
+                "medium",
+                "--timeout",
+                "2400",
+            ],
+            additions,
+        )
         self.assertEqual(env["CVDP_CODEX_MODEL"], "operator-selected-model")
         self.assertEqual(env["CVDP_CODEX_REASONING_EFFORT"], "medium")
         self.assertEqual(env["DOCKER_TIMEOUT_AGENT"], "2400")
         self.assertEqual(env["CODEX_API_KEY"], "preferred-key")
 
     def test_host_auth_isolates_api_keys_and_adds_readonly_auth_mount(self):
-        _, _, env = self.prepare(["--auth-mode", "host", "--oss-only"], {
-            "CODEX_HOME": str(self.root / "operator-codex"),
-            "CODEX_API_KEY": "dummy-codex-secret",
-            "OPENAI_API_KEY": "dummy-openai-secret",
-            "CVDP_AGENT_ENV": "OTHER,CODEX_API_KEY,OPENAI_API_KEY",
-            "CVDP_AGENT_MOUNTS": "/data:/data:ro",
-        })
+        _, _, env = self.prepare(
+            ["--auth-mode", "host", "--oss-only"],
+            {
+                "CODEX_HOME": str(self.root / "operator-codex"),
+                "CODEX_API_KEY": "dummy-codex-secret",
+                "OPENAI_API_KEY": "dummy-openai-secret",
+                "CVDP_AGENT_ENV": "OTHER,CODEX_API_KEY,OPENAI_API_KEY",
+                "CVDP_AGENT_MOUNTS": "/data:/data:ro",
+            },
+        )
         self.assertEqual(env["CVDP_CODEX_AUTH_MODE"], "host")
         self.assertNotIn("CODEX_API_KEY", env)
         self.assertNotIn("OPENAI_API_KEY", env)
@@ -200,33 +218,48 @@ class CodexLeaderboardTest(unittest.TestCase):
         )
 
     def test_switching_to_env_auth_removes_only_reserved_host_login_mount(self):
-        _, _, env = self.prepare(["--auth-mode", "env", "--oss-only"], {
-            "CVDP_CODEX_AUTH_MODE": "host",
-            "CODEX_API_KEY": "dummy-api-key",
-            "CVDP_AGENT_MOUNTS": (
-                "/data:/data:ro; /old-login.json:/host-codex/auth.json:ro;"
-                "/other-login.json:/host-codex/auth.json;"
-                "/custom:/custom:rw; /tools:/opt/cadence/installs:ro"
-            ),
-        })
+        _, _, env = self.prepare(
+            ["--auth-mode", "env", "--oss-only"],
+            {
+                "CVDP_CODEX_AUTH_MODE": "host",
+                "CODEX_API_KEY": "dummy-api-key",
+                "CVDP_AGENT_MOUNTS": (
+                    "/data:/data:ro; /old-login.json:/host-codex/auth.json:ro;"
+                    "/other-login.json:/host-codex/auth.json;"
+                    "/custom:/custom:rw; /tools:/opt/cadence/installs:ro"
+                ),
+            },
+        )
         self.assertEqual(env["CVDP_CODEX_AUTH_MODE"], "env")
-        self.assertEqual(env["CVDP_AGENT_MOUNTS"],
-                         "/data:/data:ro;/custom:/custom:rw;/tools:/opt/cadence/installs:ro")
+        self.assertEqual(
+            env["CVDP_AGENT_MOUNTS"],
+            "/data:/data:ro;/custom:/custom:rw;/tools:/opt/cadence/installs:ro",
+        )
         self.assertEqual(env["CODEX_API_KEY"], "dummy-api-key")
 
-    def test_existing_mount_targets_are_reused_and_explicit_auth_path_is_supported(self):
+    def test_existing_mount_targets_are_reused_and_explicit_auth_path_is_supported(
+        self,
+    ):
         mounts = (
-            "/credentials.json:/host-codex/auth.json:ro;"
-            "/tools:/opt/cadence/installs:ro"
+            "/credentials.json:/host-codex/auth.json:ro;/tools:/opt/cadence/installs:ro"
         )
-        _, _, env = self.prepare(["--auth-mode", "host"], {
-            "CVDP_AGENT_MOUNTS": mounts,
-        })
+        _, _, env = self.prepare(
+            ["--auth-mode", "host"],
+            {
+                "CVDP_AGENT_MOUNTS": mounts,
+            },
+        )
         self.assertEqual(env["CVDP_AGENT_MOUNTS"], mounts)
         explicit_auth = self.root / "selected-auth.json"
-        _, _, env = self.prepare([
-            "--auth-mode", "host", "--host-auth-file", str(explicit_auth), "--oss-only",
-        ])
+        _, _, env = self.prepare(
+            [
+                "--auth-mode",
+                "host",
+                "--host-auth-file",
+                str(explicit_auth),
+                "--oss-only",
+            ]
+        )
         self.assertIn(
             f"{explicit_auth}:/host-codex/auth.json:ro",
             env["CVDP_AGENT_MOUNTS"].split(";"),
@@ -240,29 +273,41 @@ class CodexLeaderboardTest(unittest.TestCase):
         self.assertNotIn("CDS_LIC_FILE", env)
         self.assertNotIn("LM_LICENSE_FILE", env)
 
-    def test_explicit_commercial_overrides_add_cadence_mount_and_license_variables(self):
+    def test_explicit_commercial_overrides_add_cadence_mount_and_license_variables(
+        self,
+    ):
         cadence = self.root / "cadence"
-        _, _, env = self.prepare(["--cadence-dir", str(cadence)], {
-            "LM_LICENSE_FILE": "5280@license-host",
-        })
+        _, _, env = self.prepare(
+            ["--cadence-dir", str(cadence)],
+            {
+                "LM_LICENSE_FILE": "5280@license-host",
+            },
+        )
         self.assertEqual(env["CDS_LIC_FILE"], "5280@license-host")
         self.assertEqual(env["LM_LICENSE_FILE"], "5280@license-host")
-        self.assertTrue({"CDS_LIC_FILE", "LM_LICENSE_FILE"}.issubset(
-            set(env["CVDP_AGENT_ENV"].split(","))
-        ))
+        self.assertTrue(
+            {"CDS_LIC_FILE", "LM_LICENSE_FILE"}.issubset(
+                set(env["CVDP_AGENT_ENV"].split(","))
+            )
+        )
         self.assertIn(
             f"{cadence}:/opt/cadence/installs:ro", env["CVDP_AGENT_MOUNTS"].split(";")
         )
-        _, _, oss_env = self.prepare(["--oss-only"], {
-            "LM_LICENSE_FILE": "5280@license-host",
-            "CVDP_AGENT_MOUNTS": "/data:/data:ro",
-        })
+        _, _, oss_env = self.prepare(
+            ["--oss-only"],
+            {
+                "LM_LICENSE_FILE": "5280@license-host",
+                "CVDP_AGENT_MOUNTS": "/data:/data:ro",
+            },
+        )
         self.assertEqual(oss_env["CVDP_AGENT_MOUNTS"], "/data:/data:ro")
         self.assertEqual(oss_env["LM_LICENSE_FILE"], "5280@license-host")
         self.assertNotIn("CDS_LIC_FILE", oss_env)
         self.assertNotIn("LM_LICENSE_FILE", oss_env["CVDP_AGENT_ENV"].split(","))
 
-    def test_commercial_runtime_accepts_image_defaults_without_host_tools_or_licenses(self):
+    def test_commercial_runtime_accepts_image_defaults_without_host_tools_or_licenses(
+        self,
+    ):
         args, subsets, env = self.prepare(additions={"CODEX_API_KEY": "dummy-key"})
         with mock.patch.object(launcher.subprocess, "run") as run:
             run.return_value.returncode = 0
@@ -271,16 +316,25 @@ class CodexLeaderboardTest(unittest.TestCase):
 
         commands = [call.args[0] for call in run.call_args_list]
         self.assertTrue(commands)
-        self.assertTrue(all(command[:3] == ["docker", "image", "inspect"]
-                            for command in commands))
-        self.assertIn(["docker", "image", "inspect", "codex-agent-commercial"], commands)
-        self.assertIn(["docker", "image", "inspect", "cvdp-cadence-verif:latest"], commands)
+        self.assertTrue(
+            all(command[:3] == ["docker", "image", "inspect"] for command in commands)
+        )
+        self.assertIn(
+            ["docker", "image", "inspect", "codex-agent-commercial"], commands
+        )
+        self.assertIn(
+            ["docker", "image", "inspect", "cvdp-cadence-verif:latest"], commands
+        )
 
     def test_commercial_runtime_rejects_a_missing_explicit_cadence_mount(self):
         missing = self.root / "missing-cadence-installs"
-        args, subsets, env = self.prepare([
-            "--cadence-dir", str(missing),
-        ], {"CODEX_API_KEY": "dummy-key"})
+        args, subsets, env = self.prepare(
+            [
+                "--cadence-dir",
+                str(missing),
+            ],
+            {"CODEX_API_KEY": "dummy-key"},
+        )
         with mock.patch.object(launcher.subprocess, "run") as run:
             with self.assertRaises(ValueError):
                 launcher.validate_runtime(args, env, subsets)
@@ -293,8 +347,10 @@ class CodexLeaderboardTest(unittest.TestCase):
         self.assertEqual(ids, {row["id"] for row in good_rows})
         self.assertEqual(repos, set())
         cases = [
-            (good_rows, 3), ([good_rows[0], good_rows[0]], 2),
-            ([{}], 1), ([{"id": ""}], 1),
+            (good_rows, 3),
+            ([good_rows[0], good_rows[0]], 2),
+            ([{}], 1),
+            ([{"id": ""}], 1),
         ]
         for rows, count in cases:
             with self.subTest(rows=rows, count=count):
@@ -343,9 +399,12 @@ class CodexLeaderboardTest(unittest.TestCase):
                 path.write_text(json.dumps(document), encoding="utf-8")
                 with self.assertRaises((ValueError, RuntimeError)):
                     launcher.check_reports(prefix, expected)
-        prefix = self.write_reports(composite={
-            "metadata": {"n_samples": 1, "k_threshold": 1}, "samples": [],
-        })
+        prefix = self.write_reports(
+            composite={
+                "metadata": {"n_samples": 1, "k_threshold": 1},
+                "samples": [],
+            }
+        )
         with self.assertRaises((ValueError, RuntimeError)):
             launcher.check_reports(prefix, expected)
         prefix = self.write_reports(text=" \n")
@@ -353,10 +412,12 @@ class CodexLeaderboardTest(unittest.TestCase):
             launcher.check_reports(prefix, expected)
 
     def test_reports_allow_multiple_services_but_reject_duplicate_service_results(self):
-        report = {"test_details": {
-            "passing_tests": [{"test_id": "task", "test_index": 0}],
-            "failing_tests": [{"test_id": "task", "test_index": 1}],
-        }}
+        report = {
+            "test_details": {
+                "passing_tests": [{"test_id": "task", "test_index": 0}],
+                "failing_tests": [{"test_id": "task", "test_index": 1}],
+            }
+        }
         launcher.check_reports(self.write_reports(report=report), {"task"})
         for group in ("passing_tests", "failing_tests"):
             with self.subTest(group=group):
@@ -382,30 +443,46 @@ class CodexLeaderboardTest(unittest.TestCase):
                     sample["synthetic_summary"] = {"passed": 2}
                 path.write_text(json.dumps(composite))
                 with self.assertRaisesRegex(ValueError, "reports disagree"):
-                    launcher.check_reports(prefix, {
-                        "cvdp_agentic_a_0001", "cvdp_agentic_b_0001",
-                    })
+                    launcher.check_reports(
+                        prefix,
+                        {
+                            "cvdp_agentic_a_0001",
+                            "cvdp_agentic_b_0001",
+                        },
+                    )
 
     def test_composite_may_add_difficulty_annotation(self):
         prefix = self.write_reports()
         path = prefix / "composite_report.json"
         composite = json.loads(path.read_text())
         composite["samples"][0]["sample_index"] = 0
-        composite["samples"][0]["test_details"]["passing_tests"][0]["difficulty"] = "easy"
+        composite["samples"][0]["test_details"]["passing_tests"][0]["difficulty"] = (
+            "easy"
+        )
         path.write_text(json.dumps(composite))
         launcher.check_reports(prefix, {"cvdp_agentic_a_0001", "cvdp_agentic_b_0001"})
 
     def test_staging_keeps_transformed_sidecars_outside_readonly_source_directory(self):
         from src.data_transformer import DataTransformer
 
-        subset = launcher.Subset("nonagentic_code_generation_no_commercial", 1, "limited")
+        subset = launcher.Subset(
+            "nonagentic_code_generation_no_commercial", 1, "limited"
+        )
         filename = f"cvdp_{launcher.DATASET_VERSION}_{subset.name}.jsonl"
-        source = self.write_dataset([{
-            "id": "synthetic-task",
-            "input": {"prompt": "Implement a buffer", "context": {"rtl/buffer.sv": ""}},
-            "output": {"context": {"rtl/buffer.sv": "synthetic solution"}},
-            "harness": {"files": {}},
-        }], filename)
+        source = self.write_dataset(
+            [
+                {
+                    "id": "synthetic-task",
+                    "input": {
+                        "prompt": "Implement a buffer",
+                        "context": {"rtl/buffer.sv": ""},
+                    },
+                    "output": {"context": {"rtl/buffer.sv": "synthetic solution"}},
+                    "harness": {"files": {}},
+                }
+            ],
+            filename,
+        )
         original = source.read_bytes()
         source.chmod(0o444)
         self.dataset_dir.chmod(0o555)
@@ -428,15 +505,22 @@ class CodexLeaderboardTest(unittest.TestCase):
             mock.patch.object(launcher, "check_reports"),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            result = launcher.main([
-                "--dataset-dir", str(self.dataset_dir), "--output", str(self.output),
-            ])
+            result = launcher.main(
+                [
+                    "--dataset-dir",
+                    str(self.dataset_dir),
+                    "--output",
+                    str(self.output),
+                ]
+            )
         self.assertEqual(result, 0)
         self.assertEqual(source.read_bytes(), original)
         self.assertFalse(list(self.dataset_dir.glob("*.agentic_transformed.jsonl")))
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o700)
         self.assertEqual((self.output / "inputs").stat().st_mode & 0o777, 0o700)
-        self.assertEqual((self.output / "inputs" / filename).stat().st_mode & 0o777, 0o600)
+        self.assertEqual(
+            (self.output / "inputs" / filename).stat().st_mode & 0o777, 0o600
+        )
         manifest = json.loads((self.output / "input_manifest.json").read_text())
         self.assertEqual(manifest[0]["source_sha256"], launcher.file_sha256(source))
         self.assertEqual(manifest[0]["source_sha256"], manifest[0]["staged_sha256"])
@@ -463,7 +547,9 @@ class CodexLeaderboardTest(unittest.TestCase):
                     source.write_text('{"id": "changed"}\n')
                 with self.assertRaisesRegex(ValueError, "integrity changed"):
                     launcher.verify_source_inputs(self.dataset_dir, self.output, hashes)
-                integrity = json.loads((self.output / "input_integrity.json").read_text())
+                integrity = json.loads(
+                    (self.output / "input_integrity.json").read_text()
+                )
                 self.assertFalse(integrity[0]["unchanged"])
 
     def test_heavy_repo_preflight_rejects_missing_lfs_and_invalid_bundle_files(self):
@@ -486,20 +572,30 @@ class CodexLeaderboardTest(unittest.TestCase):
         original_cwd = Path.cwd()
         self.addCleanup(os.chdir, original_cwd)
         with (
-            mock.patch.object(launcher, "load_environment", return_value={
-                "PATH": "/bin", "HOME": str(self.root),
-                "CODEX_API_KEY": "dummy-secret-never-print",
-            }),
+            mock.patch.object(
+                launcher,
+                "load_environment",
+                return_value={
+                    "PATH": "/bin",
+                    "HOME": str(self.root),
+                    "CODEX_API_KEY": "dummy-secret-never-print",
+                },
+            ),
             mock.patch.object(launcher, "read_dataset", return_value=({"id"}, set())),
             mock.patch.object(launcher, "validate_runtime") as runtime,
             mock.patch.object(launcher.subprocess, "run") as run,
             contextlib.redirect_stdout(output),
             contextlib.redirect_stderr(output),
         ):
-            result = launcher.main([
-                "--dry-run", "--dataset-dir", str(self.dataset_dir),
-                "--output", str(self.output),
-            ])
+            result = launcher.main(
+                [
+                    "--dry-run",
+                    "--dataset-dir",
+                    str(self.dataset_dir),
+                    "--output",
+                    str(self.output),
+                ]
+            )
         self.assertEqual(result, 0)
         runtime.assert_not_called()
         run.assert_not_called()
@@ -507,7 +603,9 @@ class CodexLeaderboardTest(unittest.TestCase):
         self.assertNotIn("dummy-secret-never-print", output.getvalue())
         self.assertEqual(output.getvalue().count("run_samples.py"), 6)
 
-    def test_real_mode_preflights_all_subsets_then_runs_and_checks_each_sequentially(self):
+    def test_real_mode_preflights_all_subsets_then_runs_and_checks_each_sequentially(
+        self,
+    ):
         events = []
         output = io.StringIO()
         original_cwd = Path.cwd()
@@ -529,27 +627,38 @@ class CodexLeaderboardTest(unittest.TestCase):
             if subset.heavy:
                 self.assertEqual(
                     kwargs["env"]["CVDP_HEAVY_REPOS_PATH"],
-                    str(self.dataset_dir / "cvdp_v1.1.0_agentic_heavy_code_generation_public"),
+                    str(
+                        self.dataset_dir
+                        / "cvdp_v1.1.0_agentic_heavy_code_generation_public"
+                    ),
                 )
             forwarded = set(kwargs["env"]["CVDP_AGENT_ENV"].split(","))
             self.assertEqual("CDS_LIC_FILE" in forwarded, subset.commercial)
             self.assertEqual("LM_LICENSE_FILE" in forwarded, subset.commercial)
             self.assertNotIn(
-                "/opt/cadence/installs", kwargs["env"].get("CVDP_AGENT_MOUNTS", ""),
+                "/opt/cadence/installs",
+                kwargs["env"].get("CVDP_AGENT_MOUNTS", ""),
             )
             events.append(("run", prefix.name))
 
         def check(prefix, ids):
             events.append(("check", prefix.name))
-            expected_count = next(s.count for s in launcher.SUBSETS if s.name == prefix.name)
+            expected_count = next(
+                s.count for s in launcher.SUBSETS if s.name == prefix.name
+            )
             self.assertEqual(ids, {str(expected_count)})
 
         with (
-            mock.patch.object(launcher, "load_environment", return_value={
-                "PATH": "/bin", "HOME": str(self.root),
-                "CODEX_API_KEY": "dummy-secret-never-save",
-                "UNRELATED_SECRET": "another-secret-never-save",
-            }),
+            mock.patch.object(
+                launcher,
+                "load_environment",
+                return_value={
+                    "PATH": "/bin",
+                    "HOME": str(self.root),
+                    "CODEX_API_KEY": "dummy-secret-never-save",
+                    "UNRELATED_SECRET": "another-secret-never-save",
+                },
+            ),
             mock.patch.object(launcher, "read_dataset", side_effect=read),
             mock.patch.object(launcher, "validate_heavy_repos") as heavy,
             mock.patch.object(launcher, "validate_runtime") as runtime,
@@ -558,15 +667,22 @@ class CodexLeaderboardTest(unittest.TestCase):
             contextlib.redirect_stdout(output),
             contextlib.redirect_stderr(output),
         ):
-            result = launcher.main([
-                "--dataset-dir", str(self.dataset_dir), "--output", str(self.output),
-            ])
+            result = launcher.main(
+                [
+                    "--dataset-dir",
+                    str(self.dataset_dir),
+                    "--output",
+                    str(self.output),
+                ]
+            )
         self.assertEqual(result, 0)
         runtime.assert_called_once()
         heavy.assert_called_once()
         self.assertEqual(runner.call_count, 6)
         self.assertEqual(reports.call_count, 6)
-        self.assertEqual([event[0] for event in events], ["read"] * 6 + ["run", "check"] * 6)
+        self.assertEqual(
+            [event[0] for event in events], ["read"] * 6 + ["run", "check"] * 6
+        )
         self.assertEqual(
             [name for event, name in events if event == "run"],
             [subset.name for subset in launcher.SUBSETS],
@@ -577,7 +693,9 @@ class CodexLeaderboardTest(unittest.TestCase):
         self.assertEqual(settings["reasoning_effort"], "xhigh")
         self.assertEqual(settings["n_samples"], 1)
         self.assertEqual(settings["k_threshold"], 1)
-        self.assertEqual(settings["subsets"], [subset.name for subset in launcher.SUBSETS])
+        self.assertEqual(
+            settings["subsets"], [subset.name for subset in launcher.SUBSETS]
+        )
         for secret in ("dummy-secret-never-save", "another-secret-never-save"):
             self.assertNotIn(secret, settings_text)
             self.assertNotIn(secret, output.getvalue())
@@ -597,9 +715,14 @@ class CodexLeaderboardTest(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            result = launcher.main([
-                "--dataset-dir", str(self.dataset_dir), "--output", str(self.output),
-            ])
+            result = launcher.main(
+                [
+                    "--dataset-dir",
+                    str(self.dataset_dir),
+                    "--output",
+                    str(self.output),
+                ]
+            )
         self.assertEqual(result, 1)
         run.assert_called_once()
         reports.assert_called_once()
@@ -621,10 +744,15 @@ class CodexLeaderboardTest(unittest.TestCase):
             contextlib.redirect_stderr(io.StringIO()),
         ):
             try:
-                result = launcher.main([
-                    "--dry-run", "--dataset-dir", str(self.dataset_dir),
-                    "--output", str(self.output),
-                ])
+                result = launcher.main(
+                    [
+                        "--dry-run",
+                        "--dataset-dir",
+                        str(self.dataset_dir),
+                        "--output",
+                        str(self.output),
+                    ]
+                )
             except SystemExit as error:
                 result = error.code
         self.assertNotEqual(result, 0)
@@ -636,7 +764,11 @@ class CodexLeaderboardTest(unittest.TestCase):
         alias = self.root / "dataset-alias"
         alias.symlink_to(self.dataset_dir, target_is_directory=True)
         before = {path.name: path.read_bytes() for path in self.dataset_dir.iterdir()}
-        for output in (self.dataset_dir, self.dataset_dir / "results", alias / "results"):
+        for output in (
+            self.dataset_dir,
+            self.dataset_dir / "results",
+            alias / "results",
+        ):
             for dry_run in (False, True):
                 with (
                     self.subTest(output=output, dry_run=dry_run),
@@ -647,16 +779,24 @@ class CodexLeaderboardTest(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()),
                     contextlib.redirect_stderr(io.StringIO()) as errors,
                 ):
-                    argv = ["--dataset-dir", str(self.dataset_dir), "--output", str(output)]
+                    argv = [
+                        "--dataset-dir",
+                        str(self.dataset_dir),
+                        "--output",
+                        str(output),
+                    ]
                     if dry_run:
                         argv.append("--dry-run")
                     self.assertEqual(launcher.main(argv), 1)
-                    self.assertIn("outside the source dataset directory", errors.getvalue())
+                    self.assertIn(
+                        "outside the source dataset directory", errors.getvalue()
+                    )
                     read.assert_not_called()
                     runtime.assert_not_called()
                     run.assert_not_called()
         self.assertEqual(
-            {path.name: path.read_bytes() for path in self.dataset_dir.iterdir()}, before,
+            {path.name: path.read_bytes() for path in self.dataset_dir.iterdir()},
+            before,
         )
 
 

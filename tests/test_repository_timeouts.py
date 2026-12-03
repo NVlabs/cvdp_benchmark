@@ -131,9 +131,7 @@ class RepositoryServiceAccountingTest(unittest.TestCase):
                     {"result": status, "log": f"service_{i}.txt"}
                     for i, status in enumerate(statuses)
                 ]
-                self.repository.log_docker = Mock(
-                    side_effect=expected_results
-                )
+                self.repository.log_docker = Mock(side_effect=expected_results)
                 results, errors = self.repository.obj()
 
                 self.assertEqual(results, expected_results)

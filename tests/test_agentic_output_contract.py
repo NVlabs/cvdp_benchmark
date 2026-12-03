@@ -75,7 +75,9 @@ class AgenticOutputContractTests(unittest.TestCase):
         prompt = agent_payload(converted)["prompt"]
         positions = [prompt.index(json.dumps(path)) for path in paths]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual(self.transformer.transform_datapoint_to_agentic(converted), converted)
+        self.assertEqual(
+            self.transformer.transform_datapoint_to_agentic(converted), converted
+        )
 
     def test_no_declared_outputs_does_not_infer_paths_from_reference_response(self):
         for outputs in ({}, None):
@@ -90,11 +92,17 @@ class AgenticOutputContractTests(unittest.TestCase):
     def test_native_and_heavy_patch_paths_never_become_output_hints(self):
         for identifier, context in (
             ("cvdp_agentic_synthetic_0001", {"docs/spec.txt": "A counter."}),
-            ("cvdp_agentic_heavy_synthetic_0001", {"repo": "public", "commit": "a" * 40}),
+            (
+                "cvdp_agentic_heavy_synthetic_0001",
+                {"repo": "public", "commit": "a" * 40},
+            ),
         ):
             source = {
-                "id": identifier, "prompt": REQUEST, "context": context,
-                "patch": {HIDDEN_PATH: REFERENCE}, "harness": {},
+                "id": identifier,
+                "prompt": REQUEST,
+                "context": context,
+                "patch": {HIDDEN_PATH: REFERENCE},
+                "harness": {},
             }
             converted = self.transformer.transform_datapoint_to_agentic(source)
             self.assertEqual(converted, source)
@@ -106,8 +114,8 @@ class AgenticOutputContractTests(unittest.TestCase):
         # when the source row contains reference context. Preserve that rule.
         for category in (6, 8, 9, 10):
             source = row({HIDDEN_PATH: REFERENCE})
-            source['categories'] = [f'cid{category:03d}', 'easy']
-            source['output']['response'] = REFERENCE
+            source["categories"] = [f"cid{category:03d}", "easy"]
+            source["output"]["response"] = REFERENCE
             converted = self.transformer.transform_datapoint_to_agentic(source)
             self.assertEqual(agent_payload(converted), {"prompt": REQUEST})
 
@@ -117,7 +125,9 @@ class AgenticOutputContractTests(unittest.TestCase):
             original = (json.dumps(row({"rtl/counter.sv": ""})) + "\n").encode()
             path.write_bytes(original)
             with redirect_stdout(io.StringIO()):
-                transformed_path = self.transformer.transform_dataset_to_agentic(str(path))
+                transformed_path = self.transformer.transform_dataset_to_agentic(
+                    str(path)
+                )
             self.assertIsNotNone(transformed_path)
             converted = json.loads(Path(transformed_path).read_text())
             self.assertIn('"rtl/counter.sv"', agent_payload(converted)["prompt"])

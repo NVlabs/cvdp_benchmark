@@ -14,8 +14,8 @@ logging.basicConfig(level=logging.INFO)
 # - Execute Simulation
 # ----------------------------------------
 
-def execute_sim (folder = "", cmd_args = "", clean = False):
 
+def execute_sim(folder="", cmd_args="", clean=False):
     cwd = os.getcwd()
 
     if (os.path.isdir(folder)) and clean:
@@ -25,14 +25,14 @@ def execute_sim (folder = "", cmd_args = "", clean = False):
         for file in files:
             os.remove(file)
 
-    elif (os.path.isdir(folder) == 0):
+    elif os.path.isdir(folder) == 0:
         # Creating answer folder
         logging.info(f"mkdir -p {folder}")
-        os.system   (f"mkdir -p {folder}")
+        os.system(f"mkdir -p {folder}")
 
     logging.info("Compiling...")
     logging.info(f"iverilog {cmd_args}")
-    os.system   (f"iverilog {cmd_args}")
+    os.system(f"iverilog {cmd_args}")
 
     logging.info("Executing...")
     logging.info(f"cd {folder}; vvp a.out")
@@ -44,88 +44,91 @@ def execute_sim (folder = "", cmd_args = "", clean = False):
     logging.info(f"Simulation return: {result.returncode}")
     return result.returncode
 
+
 # ----------------------------------------
 # - Test Encapsulation Class
 # ----------------------------------------
 
-class testRunner:
 
+class testRunner:
     def __init__(self):
-        self.uut      = os.getenv("UUT")
-        self.mutants  = os.getenv("MUTANTS").split()
-        self.args     = os.getenv("ARGS")
+        self.uut = os.getenv("UUT")
+        self.mutants = os.getenv("MUTANTS").split()
+        self.args = os.getenv("ARGS")
         self.vcd_name = os.getenv("VCD_NAME")
-        self.bugs     = []
+        self.bugs = []
 
         # Configure Golden Vector folder naming
-        self.golden   = "golden"
+        self.golden = "golden"
 
         # Configure Bugs and Report
-        self.fail     = 0
+        self.fail = 0
 
-        print      ("----------------------------------------")
-        print      ("- Evaluating golden...")
-        print      ("----------------------------------------")
+        print("----------------------------------------")
+        print("- Evaluating golden...")
+        print("----------------------------------------")
 
         self.golden_sim(self.mutants)
 
         self.n_bugs = 0
         for mut in self.mutants:
-
             mutation = mutate(mut, "gpt-4o")
 
             for i in range(mutation):
-
                 self.n_bugs += 1
-                self.bugs.append({
-                    "file" : os.path.basename(mut),
-                    "id"   : i + 1,
-                })
+                self.bugs.append(
+                    {
+                        "file": os.path.basename(mut),
+                        "id": i + 1,
+                    }
+                )
 
     # ----------------------------------------
     # - Simulate Golden Answer
     # ----------------------------------------
 
     def golden_sim(self, files):
-
-        cmd_args  = " ".join(files)
-        cmd_args  = f"{self.uut} {cmd_args} {self.args} -o {self.golden}/a.out"
-        error = execute_sim(folder = self.golden, cmd_args = cmd_args)
+        cmd_args = " ".join(files)
+        cmd_args = f"{self.uut} {cmd_args} {self.args} -o {self.golden}/a.out"
+        error = execute_sim(folder=self.golden, cmd_args=cmd_args)
 
     # ----------------------------------------
     # - Simulate Bug Answer
     # ----------------------------------------
 
-    def bug_sim(self, mutant = str, bug = int, vcd : bool = False):
-
-        folder   = f"BUG_{bug}"
-        args     = self.args + f"-DBUG_{bug}=1"
+    def bug_sim(self, mutant=str, bug=int, vcd: bool = False):
+        folder = f"BUG_{bug}"
+        args = self.args + f"-DBUG_{bug}=1"
         cmd_args = f"{self.uut} {mutant} {args} -o {folder}/a.out"
 
-        return self.evaluate_bug(id = bug, cmd_args = cmd_args, vcd = vcd)
+        return self.evaluate_bug(id=bug, cmd_args=cmd_args, vcd=vcd)
 
     # ----------------------------------------
     # - VCD Comparison
     # ----------------------------------------
 
-    def evaluate_vcd (self, bug_folder):
+    def evaluate_vcd(self, bug_folder):
+        print(
+            f"vcddiff {self.golden}/{self.vcd_name} {bug_folder}/{self.vcd_name} > {bug_folder}/report.log"
+        )
+        os.system(
+            f"vcddiff {self.golden}/{self.vcd_name} {bug_folder}/{self.vcd_name} > {bug_folder}/report.log"
+        )
 
-        print    (f'vcddiff {self.golden}/{self.vcd_name} {bug_folder}/{self.vcd_name} > {bug_folder}/report.log')
-        os.system(f'vcddiff {self.golden}/{self.vcd_name} {bug_folder}/{self.vcd_name} > {bug_folder}/report.log')
-
-        if (os.stat(f"{bug_folder}/report.log").st_size != 0):
+        if os.stat(f"{bug_folder}/report.log").st_size != 0:
             return True
         else:
-            print (f"vcddiff of golden vector and {bug_folder} are equal! Testbench was unable to detect the bug!")
+            print(
+                f"vcddiff of golden vector and {bug_folder} are equal! Testbench was unable to detect the bug!"
+            )
             return False
 
     # ----------------------------------------
     # - Encapsulate Bug Evaluation
     # ----------------------------------------
 
-    def evaluate_bug (self, id = int, cmd_args = "", vcd : bool = False):
-
-        error = execute_sim (folder = f"BUG_{id}", cmd_args = cmd_args, clean = True)
+    def evaluate_bug(self, id=int, cmd_args="", vcd: bool = False):
+        error = execute_sim(folder=f"BUG_{id}", cmd_args=cmd_args, clean=True)
 
         if not vcd:
             return error
@@ -137,7 +140,8 @@ class testRunner:
     # ----------------------------------------
 
     def test_bug(resolution):
-        assert resolution == True 
+        assert resolution == True
+
 
 # ----------------------------------------
 # - Test Infrascture
@@ -145,42 +149,42 @@ class testRunner:
 
 test = testRunner()
 
-@pytest.mark.parametrize('bug', test.bugs)
-def test_runner(bug):
 
-    r = test.bug_sim (bug['file'], bug['id'])
+@pytest.mark.parametrize("bug", test.bugs)
+def test_runner(bug):
+    r = test.bug_sim(bug["file"], bug["id"])
     assert r != 0
+
 
 # ----------------------------------------
 # - Clean Python
 # ----------------------------------------
 
 if __name__ == "__main__":
-
     # ----------------------------------------
     # - Evaluate Bugs
     # ----------------------------------------
 
-    print      ("----------------------------------------")
-    print      ("- Running bugs...")
-    print      ("----------------------------------------")
+    print("----------------------------------------")
+    print("- Running bugs...")
+    print("----------------------------------------")
 
     fail = 0
 
     for bug in test.bugs:
-        sim_res = test.bug_sim (bug['file'], bug['id'])
-        fail   += sim_res
-        assert (sim_res == True)
+        sim_res = test.bug_sim(bug["file"], bug["id"])
+        fail += sim_res
+        assert sim_res == True
 
     # ----------------------------------------
     # - Print Resolution
     # ----------------------------------------
 
-    print      ("----------------------------------------")
-    print      ("- Final Evaluation ...")
-    print      ("----------------------------------------")
+    print("----------------------------------------")
+    print("- Final Evaluation ...")
+    print("----------------------------------------")
 
-    if (fail == test.n_bugs):
-        print (f"Successful harness! All {fail} tests failed!")
+    if fail == test.n_bugs:
+        print(f"Successful harness! All {fail} tests failed!")
     else:
-        print (f"Harness failed to detect all bugs: {fail} / {test.n_bugs}")
+        print(f"Harness failed to detect all bugs: {fail} / {test.n_bugs}")

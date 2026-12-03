@@ -11,7 +11,10 @@ import unittest
 from pathlib import Path
 
 from run_reporter import ResultParser
-from src.adapters.harbor.results import build_raw_results_from_harbor_job, import_harbor_jobs
+from src.adapters.harbor.results import (
+    build_raw_results_from_harbor_job,
+    import_harbor_jobs,
+)
 from src.report import Report
 
 
@@ -31,8 +34,14 @@ class HarborResultsTest(unittest.TestCase):
         rows = [{"id": task_id, "categories": [category, "easy"]} for task_id in ids]
         self.dataset.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
-    def trial(self, task: str = "widget", identity: str = "attempt-a", reward: object = 1,
-              job: str = "job", **fields: object) -> Path:
+    def trial(
+        self,
+        task: str = "widget",
+        identity: str = "attempt-a",
+        reward: object = 1,
+        job: str = "job",
+        **fields: object,
+    ) -> Path:
         """Write one trial with explicit identity and complete synthetic metadata."""
         trial = self.root / job / f"{task}__{identity}"
         trial.mkdir(parents=True)
@@ -42,7 +51,10 @@ class HarborResultsTest(unittest.TestCase):
             "trial_name": trial.name,
             "task_id": {"path": f"tasks/cid003/{task}"},
             "verifier_result": {"rewards": {"reward": reward}},
-            "verifier": {"started_at": "2026-01-01T00:00:00Z", "finished_at": "2026-01-01T00:00:03Z"},
+            "verifier": {
+                "started_at": "2026-01-01T00:00:00Z",
+                "finished_at": "2026-01-01T00:00:03Z",
+            },
             "exception_info": None,
             "agent_info": {"name": "synthetic-agent", "version": "test"},
         }
@@ -62,9 +74,13 @@ class HarborResultsTest(unittest.TestCase):
         self.assertEqual(test["result"], 0)
         self.assertEqual(test["execution"], 3.0)
         self.assertEqual(result.trials[0]["sample_index"], 0)
-        self.assertEqual(result.trials[0]["trial_result"]["agent_info"]["name"], "synthetic-agent")
+        self.assertEqual(
+            result.trials[0]["trial_result"]["agent_info"]["name"], "synthetic-agent"
+        )
         self.assertEqual(Report(raw).categories["cid003"]["easy"]["Passed Problems"], 1)
-        self.assertEqual(build_raw_results_from_harbor_job(self.root / "job", self.dataset), raw)
+        self.assertEqual(
+            build_raw_results_from_harbor_job(self.root / "job", self.dataset), raw
+        )
 
     def test_all_attempts_survive_and_feed_composite_pass_at_k(self) -> None:
         for ordinal, reward in enumerate((1, 0, 0)):
@@ -73,7 +89,9 @@ class HarborResultsTest(unittest.TestCase):
         result = self.import_job(expected_ids=self.ids, expected_attempts=3)
         self.assertEqual(len(result.samples), 3)
         self.assertEqual(len(result.trials), 6)
-        self.assertEqual(sum(sample[self.ids[0]]["errors"] == 0 for sample in result.samples), 1)
+        self.assertEqual(
+            sum(sample[self.ids[0]]["errors"] == 0 for sample in result.samples), 1
+        )
         composite = {
             "metadata": {"composite": True, "n_samples": 3, "k_threshold": 2},
             "samples": [Report(sample).categories for sample in result.samples],
@@ -93,7 +111,9 @@ class HarborResultsTest(unittest.TestCase):
     def test_nullable_sections_allow_reward_file_fallback(self) -> None:
         trial = self.trial(verifier_result=None, verifier=None, exception_info=None)
         (trial / "verifier").mkdir()
-        (trial / "verifier" / "reward.json").write_text('{"reward": 1, "extra": "retained"}')
+        (trial / "verifier" / "reward.json").write_text(
+            '{"reward": 1, "extra": "retained"}'
+        )
         result = self.import_job()
         test = result.samples[0][self.ids[0]]["tests"][0]
         self.assertEqual(test["result"], 0)
@@ -110,7 +130,19 @@ class HarborResultsTest(unittest.TestCase):
         self.assertTrue(result.trials[0]["diagnostics"])
 
     def test_malformed_and_out_of_range_rewards_fail_without_crashing(self) -> None:
-        rewards = [None, "1", "broken", True, [], {}, float("nan"), float("inf"), -1, 1.01, 10 ** 999]
+        rewards = [
+            None,
+            "1",
+            "broken",
+            True,
+            [],
+            {},
+            float("nan"),
+            float("inf"),
+            -1,
+            1.01,
+            10**999,
+        ]
         for index, reward in enumerate(rewards):
             self.trial(identity=f"invalid-{index:02}", reward=reward)
         result = self.import_job()
@@ -130,10 +162,16 @@ class HarborResultsTest(unittest.TestCase):
         result = self.import_job()
         self.assertEqual(result.samples[0][self.ids[0]]["errors"], 1)
         self.assertEqual(result.trials[0]["reward_json"], "not-json")
-        self.assertIn("Malformed reward.json", " ".join(result.trials[0]["diagnostics"]))
+        self.assertIn(
+            "Malformed reward.json", " ".join(result.trials[0]["diagnostics"])
+        )
 
     def test_exception_overrides_positive_reward_and_preserves_details(self) -> None:
-        exception = {"exception_type": "VerifierTimeoutError", "exception_message": "timed out", "exception_traceback": "trace"}
+        exception = {
+            "exception_type": "VerifierTimeoutError",
+            "exception_message": "timed out",
+            "exception_traceback": "trace",
+        }
         self.trial(exception_info=exception)
         result = self.import_job()
         test = result.samples[0][self.ids[0]]["tests"][0]
@@ -143,7 +181,10 @@ class HarborResultsTest(unittest.TestCase):
         self.assertEqual(result.trials[0]["trial_result"]["exception_info"], exception)
 
     def test_agent_timeout_keeps_verifier_score_and_warning(self) -> None:
-        exception = {"exception_type": "AgentTimeoutError", "exception_message": "agent timed out"}
+        exception = {
+            "exception_type": "AgentTimeoutError",
+            "exception_message": "agent timed out",
+        }
         for identity, reward in (("pass", 1), ("fail", 0), ("missing", None)):
             self.trial(identity=identity, reward=reward, exception_info=exception)
         result = self.import_job()
@@ -158,13 +199,23 @@ class HarborResultsTest(unittest.TestCase):
             self.assertIn("agent timed out", test["error_msg"])
             report = Report(result.samples[record["sample_index"]]).categories
             self.assertEqual(report["agent_details"]["status_counts"], {"timeout": 1})
-            self.assertIn("agent timed out", report["agent_details"]["runs"][0]["error_msg"])
+            self.assertIn(
+                "agent timed out", report["agent_details"]["runs"][0]["error_msg"]
+            )
 
-    def test_agent_timeout_cannot_mask_failed_verification_with_positive_reward_file(self) -> None:
-        exception = {"exception_type": "AgentTimeoutError", "exception_message": "agent timed out"}
+    def test_agent_timeout_cannot_mask_failed_verification_with_positive_reward_file(
+        self,
+    ) -> None:
+        exception = {
+            "exception_type": "AgentTimeoutError",
+            "exception_message": "agent timed out",
+        }
         for index, verifier_result in enumerate((None, {}, {"rewards": None})):
-            trial = self.trial(identity=f"incomplete-{index}", verifier_result=verifier_result,
-                               exception_info=exception)
+            trial = self.trial(
+                identity=f"incomplete-{index}",
+                verifier_result=verifier_result,
+                exception_info=exception,
+            )
             (trial / "verifier").mkdir()
             (trial / "verifier/reward.json").write_text('{"reward": 1}')
         result = self.import_job()
@@ -176,10 +227,19 @@ class HarborResultsTest(unittest.TestCase):
             self.assertIn("verifier did not complete", outcome["tests"][0]["error_msg"])
 
     def test_malformed_nullable_sections_become_failed_outcomes(self) -> None:
-        for i, fields in enumerate(({"verifier": "bad"}, {"verifier_result": []}, {"config": 42}, {"exception_info": []})):
+        for i, fields in enumerate(
+            (
+                {"verifier": "bad"},
+                {"verifier_result": []},
+                {"config": 42},
+                {"exception_info": []},
+            )
+        ):
             self.trial(identity=f"bad-{i}", **fields)
         result = self.import_job()
-        self.assertTrue(all(sample[self.ids[0]]["errors"] == 1 for sample in result.samples))
+        self.assertTrue(
+            all(sample[self.ids[0]]["errors"] == 1 for sample in result.samples)
+        )
 
     def test_missing_or_malformed_trial_results_are_not_dropped(self) -> None:
         absent = self.trial(identity="absent")
@@ -188,20 +248,29 @@ class HarborResultsTest(unittest.TestCase):
         (malformed / "result.json").write_text("invalid-result")
         result = self.import_job()
         self.assertEqual(len(result.samples), 2)
-        self.assertTrue(all(sample[self.ids[0]]["errors"] == 1 for sample in result.samples))
-        self.assertEqual({record["result_json"] for record in result.trials}, {None, "invalid-result"})
+        self.assertTrue(
+            all(sample[self.ids[0]]["errors"] == 1 for sample in result.samples)
+        )
+        self.assertEqual(
+            {record["result_json"] for record in result.trials},
+            {None, "invalid-result"},
+        )
 
     def test_truncated_directory_uses_saved_config_when_result_missing(self) -> None:
         name = "long_task_name_" + "x" * 45
         self.write_dataset(["cvdp_agentic_" + name])
         trial = self.root / "job" / (name[:32] + "__Abc1234")
         trial.mkdir(parents=True)
-        (trial / "config.json").write_text(json.dumps({"task": {"path": "tasks/" + name}}))
+        (trial / "config.json").write_text(
+            json.dumps({"task": {"path": "tasks/" + name}})
+        )
         result = self.import_job()
         self.assertEqual(result.trials[0]["task_id"], "cvdp_agentic_" + name)
         self.assertTrue(result.trials[0]["failed"])
 
-    def test_truncated_directory_fallback_requires_unique_expected_selection(self) -> None:
+    def test_truncated_directory_fallback_requires_unique_expected_selection(
+        self,
+    ) -> None:
         names = ["task_" + "x" * 35 + suffix for suffix in ("a", "b")]
         ids = ["cvdp_agentic_" + name for name in names]
         self.write_dataset(ids)
@@ -218,7 +287,9 @@ class HarborResultsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unequal Harbor attempt counts"):
             self.import_job()
 
-    def test_expected_selection_and_attempt_count_detect_missing_or_extra_trials(self) -> None:
+    def test_expected_selection_and_attempt_count_detect_missing_or_extra_trials(
+        self,
+    ) -> None:
         self.trial()
         with self.assertRaisesRegex(ValueError, "task selection mismatch"):
             self.import_job(expected_ids=self.ids)
@@ -239,7 +310,9 @@ class HarborResultsTest(unittest.TestCase):
         second = import_harbor_jobs(reversed(jobs), self.dataset)
         self.assertEqual(first, second)
         self.assertEqual(len(first.samples), 2)
-        self.assertEqual([sample[self.ids[0]]["errors"] for sample in first.samples], [0, 1])
+        self.assertEqual(
+            [sample[self.ids[0]]["errors"] for sample in first.samples], [0, 1]
+        )
 
     def test_cross_job_duplicate_trial_identity_is_rejected(self) -> None:
         self.trial(job="job-a")
@@ -271,7 +344,15 @@ class HarborResultsTest(unittest.TestCase):
 
     def test_unsupported_categories_and_heavy_inputs_are_rejected(self) -> None:
         self.trial()
-        for category in ("cid006", "cid008", "cid009", "cid010", "cid012", "cid013", "cid014"):
+        for category in (
+            "cid006",
+            "cid008",
+            "cid009",
+            "cid010",
+            "cid012",
+            "cid013",
+            "cid014",
+        ):
             with self.subTest(category=category):
                 self.write_dataset([self.ids[0]], category)
                 with self.assertRaises(ValueError):
@@ -283,11 +364,21 @@ class HarborResultsTest(unittest.TestCase):
     def test_selected_supported_tasks_can_be_imported_from_mixed_dataset(self) -> None:
         self.trial()
         with self.dataset.open("a") as source:
-            source.write(json.dumps({"id": "cvdp_agentic_comprehension", "categories": ["cid006", "easy"]}) + "\n")
+            source.write(
+                json.dumps(
+                    {
+                        "id": "cvdp_agentic_comprehension",
+                        "categories": ["cid006", "easy"],
+                    }
+                )
+                + "\n"
+            )
         result = self.import_job(expected_ids=[self.ids[0]])
         self.assertEqual(set(result.samples[0]), {self.ids[0]})
 
-    def test_administrative_directories_are_ignored_but_trial_files_are_not(self) -> None:
+    def test_administrative_directories_are_ignored_but_trial_files_are_not(
+        self,
+    ) -> None:
         self.trial()
         logs = self.root / "job" / "logs"
         logs.mkdir()
@@ -297,17 +388,25 @@ class HarborResultsTest(unittest.TestCase):
             self.import_job()
 
     def test_reward_threshold_and_expected_attempts_are_validated(self) -> None:
-        for threshold in (None, True, 0, -1, 1.1, float("nan"), float("inf"), 10 ** 999):
-            with self.subTest(threshold=threshold), self.assertRaisesRegex(ValueError, "reward_threshold"):
+        for threshold in (None, True, 0, -1, 1.1, float("nan"), float("inf"), 10**999):
+            with (
+                self.subTest(threshold=threshold),
+                self.assertRaisesRegex(ValueError, "reward_threshold"),
+            ):
                 self.import_job(reward_threshold=threshold)
         for attempts in (True, 0, -1, 1.5):
-            with self.subTest(attempts=attempts), self.assertRaisesRegex(ValueError, "expected_attempts"):
+            with (
+                self.subTest(attempts=attempts),
+                self.assertRaisesRegex(ValueError, "expected_attempts"),
+            ):
                 self.import_job(expected_attempts=attempts)
 
     def test_fractional_reward_obeys_binary_threshold(self) -> None:
         self.trial(reward=0.75)
         self.assertEqual(self.import_job().samples[0][self.ids[0]]["errors"], 1)
-        self.assertEqual(self.import_job(reward_threshold=0.5).samples[0][self.ids[0]]["errors"], 0)
+        self.assertEqual(
+            self.import_job(reward_threshold=0.5).samples[0][self.ids[0]]["errors"], 0
+        )
 
 
 if __name__ == "__main__":

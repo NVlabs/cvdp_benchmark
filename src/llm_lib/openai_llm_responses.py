@@ -17,32 +17,38 @@ logging.basicConfig(level=logging.INFO)
 RETRY_CODES = [429, 502, 503, 504]
 WAIT_TIME = 1.5  # Seconds to wait between API calls for error resilience
 
-class OpenAI_Responses_Instance:
 
+class OpenAI_Responses_Instance:
     # ----------------------------------------
     # - Initiate the Model
     # ----------------------------------------
 
-    def __init__(self, context : str = "You are a helpful assistant.", key = None, model = None):
+    def __init__(
+        self, context: str = "You are a helpful assistant.", key=None, model=None
+    ):
         if model is None:
             model = config.get("DEFAULT_MODEL")
 
         self.context = context
-        self.model   = model
-        self.debug   = False
+        self.model = model
+        self.debug = False
 
         api_key = config.get("OPENAI_USER_KEY")
 
         if (key == None) and (api_key == None):
             raise ValueError("Unable to create Chat Model")
 
-        elif (key != None):
+        elif key != None:
             self.client = openai.OpenAI(api_key=key)
-            logging.info(f"Created OpenAI Model using the provided key. Using model: {self.model}")
+            logging.info(
+                f"Created OpenAI Model using the provided key. Using model: {self.model}"
+            )
 
         else:
             self.client = openai.OpenAI(api_key=api_key)
-            logging.info(f"Created OpenAI Model using the provided key. Using model: {self.model}")
+            logging.info(
+                f"Created OpenAI Model using the provided key. Using model: {self.model}"
+            )
 
         self.set_debug(False)  # Debug off by default
 
@@ -57,9 +63,9 @@ class OpenAI_Responses_Instance:
     def requires_evaluation(self) -> bool:
         """
         Whether this model requires harness evaluation.
-        
+
         Default is True for backward compatibility.
-        
+
         Returns:
             bool: True (standard models require evaluation)
         """
@@ -68,21 +74,29 @@ class OpenAI_Responses_Instance:
     # ----------------------------------------
     # - Prompt a new Request
     # ----------------------------------------
-    
+
     def set_debug(self, debug: bool = True) -> None:
         """
         Enable or disable debug mode.
-        
+
         Args:
             debug: Whether to enable debug mode (default: True)
         """
         self.debug = debug
         logging.info(f"Debug mode {'enabled' if debug else 'disabled'}")
-    
-    def prompt(self, prompt, schema: str = None, prompt_log: str = "", files: Optional[list] = None, timeout: int = 60, category: Optional[int] = None):
+
+    def prompt(
+        self,
+        prompt,
+        schema: str = None,
+        prompt_log: str = "",
+        files: Optional[list] = None,
+        timeout: int = 60,
+        category: Optional[int] = None,
+    ):
         """
         Send a prompt to the OpenAI model and get a response.
-        
+
         Args:
             prompt: The user prompt/query
             schema: Optional JSON schema for structured output
@@ -90,17 +104,17 @@ class OpenAI_Responses_Instance:
             files: List of expected output files (if any)
             timeout: Timeout in seconds for the API call (default: 60)
             category: Optional integer indicating the category/problem ID
-            
+
         Returns:
             The model's response as text
         """
-        if not hasattr(self, 'client') or self.client is None:
+        if not hasattr(self, "client") or self.client is None:
             raise ValueError("Unable to detect OpenAI client")
 
         # Import and use ModelHelpers
         helper = ModelHelpers()
         system_prompt = helper.create_system_prompt(self.context, schema, category)
-            
+
         # Use timeout from config if not specified
         if timeout == 60:
             timeout = config.get("MODEL_TIMEOUT", 60)
@@ -116,7 +130,9 @@ class OpenAI_Responses_Instance:
             if files:
                 logging.debug(f"Expected files: {files}")
                 if expected_single_file:
-                    logging.debug(f"Using direct text mode for single file: {expected_file_name}")
+                    logging.debug(
+                        f"Using direct text mode for single file: {expected_file_name}"
+                    )
             logging.debug(f"Request parameters: model={self.model}, timeout={timeout}")
 
         # Create directories for prompt log if needed
@@ -124,12 +140,16 @@ class OpenAI_Responses_Instance:
             try:
                 # Ensure directory exists
                 os.makedirs(os.path.dirname(prompt_log), exist_ok=True)
-                
+
                 # Write to a temporary file first
                 temp_log = f"{prompt_log}.tmp"
                 with open(temp_log, "w+") as f:
-                    f.write(system_prompt + "\n\n----------------------------------------\n" + prompt)
-                
+                    f.write(
+                        system_prompt
+                        + "\n\n----------------------------------------\n"
+                        + prompt
+                    )
+
                 # Atomic rename to final file
                 os.replace(temp_log, prompt_log)
             except Exception as e:
@@ -140,7 +160,9 @@ class OpenAI_Responses_Instance:
         try:
             # Use the /responses API
             # Respect request timeout via per-call client options when supported
-            client_for_call = getattr(self.client, 'with_options', lambda **_: self.client)(timeout=timeout)
+            client_for_call = getattr(
+                self.client, "with_options", lambda **_: self.client
+            )(timeout=timeout)
             resp = client_for_call.responses.create(
                 model=self.model,
                 instructions=system_prompt,
@@ -155,34 +177,38 @@ class OpenAI_Responses_Instance:
             content_text = None
 
             # Preferred convenience property (available in recent SDKs)
-            if hasattr(resp, 'output_text') and isinstance(getattr(resp, 'output_text'), str):
+            if hasattr(resp, "output_text") and isinstance(
+                getattr(resp, "output_text"), str
+            ):
                 content_text = resp.output_text.strip()
 
             # Fallbacks for different SDK object shapes
             if content_text is None:
                 try:
                     # New responses objects often have .output -> list of items with .content -> list with .text.value
-                    output = getattr(resp, 'output', None)
+                    output = getattr(resp, "output", None)
                     if output:
                         texts = []
                         for item in output:
-                            parts = getattr(item, 'content', [])
+                            parts = getattr(item, "content", [])
                             for p in parts:
-                                txt = getattr(p, 'text', None)
+                                txt = getattr(p, "text", None)
                                 if isinstance(txt, str):
                                     texts.append(txt)
-                                elif txt is not None and hasattr(txt, 'value'):
-                                    texts.append(getattr(txt, 'value'))
+                                elif txt is not None and hasattr(txt, "value"):
+                                    texts.append(getattr(txt, "value"))
                         if texts:
                             content_text = "\n".join(texts).strip()
                 except Exception:
                     pass
 
             # Last resort: some SDKs still expose choices-style objects
-            if content_text is None and hasattr(resp, 'choices'):
+            if content_text is None and hasattr(resp, "choices"):
                 try:
                     message = resp.choices[0].message
-                    content_text = message.content.strip() if hasattr(message, 'content') else None
+                    content_text = (
+                        message.content.strip() if hasattr(message, "content") else None
+                    )
                 except Exception:
                     pass
 
@@ -192,14 +218,24 @@ class OpenAI_Responses_Instance:
             # Process the response using the default helper functions
             if expected_single_file:
                 # For direct text response (no schema), no JSON parsing needed
-                parsed = helper.parse_model_response(content_text, files, expected_single_file)
+                parsed = helper.parse_model_response(
+                    content_text, files, expected_single_file
+                )
                 return parsed
-            
-            if schema is not None and content_text.startswith('{') and content_text.endswith('}'):
+
+            if (
+                schema is not None
+                and content_text.startswith("{")
+                and content_text.endswith("}")
+            ):
                 # Fix common JSON formatting issues
                 content_text = helper.fix_json_formatting(content_text)
 
-            return helper.parse_model_response(content_text, files, expected_single_file)
+            return helper.parse_model_response(
+                content_text, files, expected_single_file
+            )
 
         except Exception as e:
-            raise ValueError(f"Unable to get response from OpenAI model (/responses): {str(e)}")
+            raise ValueError(
+                f"Unable to get response from OpenAI model (/responses): {str(e)}"
+            )

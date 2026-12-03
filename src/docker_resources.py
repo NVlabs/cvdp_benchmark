@@ -30,13 +30,11 @@ def parse_memory_limit(
     )
     if match is not None:
         amount, suffix = match.groups()
-        multiplier = {
-            "b": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3
-        }[(suffix or "b")[0]]
+        multiplier = {"b": 1, "k": 1024, "m": 1024**2, "g": 1024**3}[(suffix or "b")[0]]
         numerator, denominator = Decimal(amount).as_integer_ratio()
         byte_count, remainder = divmod(numerator * multiplier, denominator)
         minimum = 0 if allow_zero else 1
-        if minimum <= byte_count <= 2 ** 63 - 1 and not remainder:
+        if minimum <= byte_count <= 2**63 - 1 and not remainder:
             return byte_count
     raise ValueError(
         f"{setting} must be a positive byte count or memory size such as "
@@ -97,13 +95,18 @@ def compose_file_args(
     override = {"services": {}}
     for name, service in services.items():
         service = service or {}
-        existing_limits = (((service.get("deploy") or {}).get("resources") or {}).get("limits") or {})
+        existing_limits = ((service.get("deploy") or {}).get("resources") or {}).get(
+            "limits"
+        ) or {}
         limits = {"memory": str(limit)}
         # Creating deploy limits also activates Compose's checks for the CPU
         # and PID limits declared on the service. Keep those equivalent fields
         # aligned without replacing an explicitly configured deploy value.
         for service_field, deploy_field in (("cpus", "cpus"), ("pids_limit", "pids")):
-            if service.get(service_field) is not None and existing_limits.get(deploy_field) is None:
+            if (
+                service.get(service_field) is not None
+                and existing_limits.get(deploy_field) is None
+            ):
                 limits[deploy_field] = service[service_field]
         override["services"][name] = {
             "mem_limit": limit,

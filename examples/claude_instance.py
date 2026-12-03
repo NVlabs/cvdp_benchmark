@@ -45,16 +45,24 @@ except ImportError:
                         context += f"\nProvide the response in the following JSON schema: {schema}"
                     context += "\nThe response should be in JSON format, including double-quotes around keys and values, and proper escaping of quotes within values, and escaping of newlines."
                 return context
-                
-            def parse_model_response(self, content, files=None, expected_single_file=False):
+
+            def parse_model_response(
+                self, content, files=None, expected_single_file=False
+            ):
                 if expected_single_file:
                     return content
                 return content
-                
+
             def fix_json_formatting(self, content):
                 try:
-                    content = re.sub(r'(\{|\,)\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*:', r'\1 "\2":', content)
-                    content = re.sub(r':\s*([a-zA-Z][a-zA-Z0-9_\s]*[a-zA-Z0-9])(\s*[,}])', r': "\1"\2', content)
+                    content = re.sub(
+                        r"(\{|\,)\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*:", r'\1 "\2":', content
+                    )
+                    content = re.sub(
+                        r":\s*([a-zA-Z][a-zA-Z0-9_\s]*[a-zA-Z0-9])(\s*[,}])",
+                        r': "\1"\2',
+                        content,
+                    )
                     try:
                         json.loads(content)
                     except json.JSONDecodeError:
@@ -63,19 +71,26 @@ except ImportError:
                     pass
                 return content
 
+
 logging.basicConfig(level=logging.INFO)
+
 
 class Claude_Instance:
     """
     Example implementation of an Anthropic Claude model instance.
-    
+
     This provides the same interface as OpenAI_Instance but uses Anthropic's Claude API.
     """
 
-    def __init__(self, context: Any = "You are a helpful assistant.", key: Optional[str] = None, model: str = "claude-3-opus-20240229"):
+    def __init__(
+        self,
+        context: Any = "You are a helpful assistant.",
+        key: Optional[str] = None,
+        model: str = "claude-3-opus-20240229",
+    ):
         """
         Initialize a Claude model instance.
-        
+
         Args:
             context: The system prompt or context for the model
             key: Anthropic API key (will fall back to ANTHROPIC_API_KEY environment variable)
@@ -84,38 +99,47 @@ class Claude_Instance:
         self.context = context
         self.model = model
         self.debug = False
-        
+
         api_key = config.get("ANTHROPIC_API_KEY")
-        
+
         if (key is None) and (api_key is None):
             raise ValueError("Unable to create Claude Model - No API key provided")
-            
+
         # Use provided key or fallback to environment variable
         if key is not None:
             actual_key = key
         else:
             actual_key = api_key
-            
+
         # Initialize Anthropic client
         # Uncomment when implementing with actual Anthropic API
         # self.client = anthropic.Anthropic(api_key=actual_key)
-        logging.info(f"Created Claude Model using the provided key. Using model: {self.model}")
-    
+        logging.info(
+            f"Created Claude Model using the provided key. Using model: {self.model}"
+        )
+
     def set_debug(self, debug: bool = True) -> None:
         """
         Enable or disable debug mode.
-        
+
         Args:
             debug: Whether to enable debug mode (default: True)
         """
         self.debug = debug
         logging.info(f"Debug mode {'enabled' if debug else 'disabled'}")
-    
-    def prompt(self, prompt: str, schema: Optional[str] = None, prompt_log: str = "", 
-               files: Optional[list] = None, timeout: int = 60, category: Optional[int] = None) -> str:
+
+    def prompt(
+        self,
+        prompt: str,
+        schema: Optional[str] = None,
+        prompt_log: str = "",
+        files: Optional[list] = None,
+        timeout: int = 60,
+        category: Optional[int] = None,
+    ) -> str:
         """
         Send a prompt to the Claude model and get a response.
-        
+
         Args:
             prompt: The user prompt/query
             schema: Optional JSON schema for structured output
@@ -123,21 +147,21 @@ class Claude_Instance:
             files: List of expected output files (if any)
             timeout: Timeout in seconds for the API call (default: 60)
             category: Optional integer indicating the category/problem ID
-            
+
         Returns:
             The model's response as text
         """
-        if hasattr(self, 'client') is False:
+        if hasattr(self, "client") is False:
             raise ValueError("Claude client not initialized")
-            
+
         # Import and use ModelHelpers
         helper = ModelHelpers()
         system_prompt = helper.create_system_prompt(self.context, schema, category)
-        
+
         # Use timeout from config if not specified
         if timeout == 60:
             timeout = config.get("MODEL_TIMEOUT", 60)
-            
+
         # Determine if we're expecting a single file (direct text mode)
         expected_single_file = files and len(files) == 1 and schema is None
         expected_file_name = files[0] if expected_single_file else None
@@ -150,24 +174,30 @@ class Claude_Instance:
             if files:
                 logging.debug(f"Expected files: {files}")
                 if expected_single_file:
-                    logging.debug(f"Using direct text mode for single file: {expected_file_name}")
-            
+                    logging.debug(
+                        f"Using direct text mode for single file: {expected_file_name}"
+                    )
+
         if prompt_log != "":
             try:
                 # Ensure directory exists
                 os.makedirs(os.path.dirname(prompt_log), exist_ok=True)
-                
+
                 # Write to a temporary file first
                 temp_log = f"{prompt_log}.tmp"
                 with open(temp_log, "w+") as f:
-                    f.write(system_prompt + "\n\n----------------------------------------\n" + prompt)
-                
+                    f.write(
+                        system_prompt
+                        + "\n\n----------------------------------------\n"
+                        + prompt
+                    )
+
                 # Atomic rename to final file
                 os.replace(temp_log, prompt_log)
             except Exception as e:
                 logging.error(f"Failed to write prompt log to {prompt_log}: {str(e)}")
                 # Continue anyway, don't fail because of logging issues
-        
+
         # This is where you would call the actual Claude API
         # Uncomment and update when implementing with actual Anthropic API
         """
@@ -201,7 +231,7 @@ class Claude_Instance:
             logging.error(f"Error in prompt: {str(e)}")
             return None
         """
-        
+
         # Placeholder implementation (replace with actual API call)
         content = "This is a placeholder response from the Claude_Instance example implementation."
         return helper.parse_model_response(content, files, expected_single_file)

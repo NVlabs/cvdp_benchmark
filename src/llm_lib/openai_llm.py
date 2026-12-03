@@ -17,32 +17,38 @@ logging.basicConfig(level=logging.INFO)
 RETRY_CODES = [429, 502, 503, 504]
 WAIT_TIME = 1.5  # Seconds to wait between API calls for error resilience
 
-class OpenAI_Instance:
 
+class OpenAI_Instance:
     # ----------------------------------------
     # - Initiate the Model
     # ----------------------------------------
 
-    def __init__(self, context : str = "You are a helpful assistant.", key = None, model = None):
+    def __init__(
+        self, context: str = "You are a helpful assistant.", key=None, model=None
+    ):
         if model is None:
             model = config.get("DEFAULT_MODEL")
 
         self.context = context
-        self.model   = model
-        self.debug   = False
+        self.model = model
+        self.debug = False
 
         api_key = config.get("OPENAI_USER_KEY")
 
         if (key == None) and (api_key == None):
             raise ValueError("Unable to create Chat Model")
 
-        elif (key != None):
+        elif key != None:
             self.chat = openai.OpenAI(api_key=key)
-            logging.info(f"Created OpenAI Model using the provided key. Using model: {self.model}")
+            logging.info(
+                f"Created OpenAI Model using the provided key. Using model: {self.model}"
+            )
 
         else:
             self.chat = openai.OpenAI(api_key=api_key)
-            logging.info(f"Created OpenAI Model using the provided key. Using model: {self.model}")
+            logging.info(
+                f"Created OpenAI Model using the provided key. Using model: {self.model}"
+            )
 
         self.set_debug(False)  # Debug off by default
 
@@ -57,9 +63,9 @@ class OpenAI_Instance:
     def requires_evaluation(self) -> bool:
         """
         Whether this model requires harness evaluation.
-        
+
         Default is True for backward compatibility.
-        
+
         Returns:
             bool: True (standard models require evaluation)
         """
@@ -68,21 +74,29 @@ class OpenAI_Instance:
     # ----------------------------------------
     # - Prompt a new Request
     # ----------------------------------------
-    
+
     def set_debug(self, debug: bool = True) -> None:
         """
         Enable or disable debug mode.
-        
+
         Args:
             debug: Whether to enable debug mode (default: True)
         """
         self.debug = debug
         logging.info(f"Debug mode {'enabled' if debug else 'disabled'}")
-    
-    def prompt(self, prompt, schema: str = None, prompt_log: str = "", files: Optional[list] = None, timeout: int = 60, category: Optional[int] = None):
+
+    def prompt(
+        self,
+        prompt,
+        schema: str = None,
+        prompt_log: str = "",
+        files: Optional[list] = None,
+        timeout: int = 60,
+        category: Optional[int] = None,
+    ):
         """
         Send a prompt to the OpenAI model and get a response.
-        
+
         Args:
             prompt: The user prompt/query
             schema: Optional JSON schema for structured output
@@ -90,7 +104,7 @@ class OpenAI_Instance:
             files: List of expected output files (if any)
             timeout: Timeout in seconds for the API call (default: 60)
             category: Optional integer indicating the category/problem ID
-            
+
         Returns:
             The model's response as text
         """
@@ -100,7 +114,7 @@ class OpenAI_Instance:
         # Import and use ModelHelpers
         helper = ModelHelpers()
         system_prompt = helper.create_system_prompt(self.context, schema, category)
-            
+
         # Use timeout from config if not specified
         if timeout == 60:
             timeout = config.get("MODEL_TIMEOUT", 60)
@@ -116,7 +130,9 @@ class OpenAI_Instance:
             if files:
                 logging.debug(f"Expected files: {files}")
                 if expected_single_file:
-                    logging.debug(f"Using direct text mode for single file: {expected_file_name}")
+                    logging.debug(
+                        f"Using direct text mode for single file: {expected_file_name}"
+                    )
             logging.debug(f"Request parameters: model={self.model}, timeout={timeout}")
 
         # Create directories for prompt log if needed
@@ -124,12 +140,16 @@ class OpenAI_Instance:
             try:
                 # Ensure directory exists
                 os.makedirs(os.path.dirname(prompt_log), exist_ok=True)
-                
+
                 # Write to a temporary file first
                 temp_log = f"{prompt_log}.tmp"
                 with open(temp_log, "w+") as f:
-                    f.write(system_prompt + "\n\n----------------------------------------\n" + prompt)
-                
+                    f.write(
+                        system_prompt
+                        + "\n\n----------------------------------------\n"
+                        + prompt
+                    )
+
                 # Atomic rename to final file
                 os.replace(temp_log, prompt_log)
             except Exception as e:
@@ -140,12 +160,12 @@ class OpenAI_Instance:
         try:
             # Create a new chat
             response = self.chat.chat.completions.create(
-                model    = self.model,
-                messages = [
+                model=self.model,
+                messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user",   "content": prompt}
+                    {"role": "user", "content": prompt},
                 ],
-                timeout=timeout
+                timeout=timeout,
             )
 
             # Print response details if debug is enabled
@@ -158,12 +178,16 @@ class OpenAI_Instance:
                     logging.debug(f"  - Message: {message.content}")
 
                 content = message.content.strip()
-                
+
                 # Process the response using the default helper functions
                 if expected_single_file:
                     # For direct text response (no schema), no JSON parsing needed
                     pass
-                elif schema is not None and content.startswith('{') and content.endswith('}'):
+                elif (
+                    schema is not None
+                    and content.startswith("{")
+                    and content.endswith("}")
+                ):
                     # Fix common JSON formatting issues
                     content = helper.fix_json_formatting(content)
 

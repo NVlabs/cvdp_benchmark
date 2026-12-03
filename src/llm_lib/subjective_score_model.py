@@ -21,17 +21,20 @@ from src.config_manager import config
 
 logging.basicConfig(level=logging.INFO)
 
+
 class SubjectiveScoreModel_Instance:
     """
     Implementation of a subjective scoring model.
-    
+
     This model is used to calculate subjective scores by comparing responses to reference answers.
     """
 
-    def __init__(self, context: Any = None, key: Optional[str] = None, model: str = None):
+    def __init__(
+        self, context: Any = None, key: Optional[str] = None, model: str = None
+    ):
         """
         Initialize a subjective scoring model instance.
-        
+
         Args:
             context: Not used for scoring models
             key: OpenAI API key (will fall back to OPENAI_USER_KEY environment variable)
@@ -41,26 +44,30 @@ class SubjectiveScoreModel_Instance:
             model = config.get("DEFAULT_MODEL")
         self.model = model
         self.debug = False
-        
+
         api_key = config.get("OPENAI_USER_KEY")
-        
+
         if (key is None) and (api_key is None):
-            raise ValueError("Unable to create Subjective Scoring Model - No API key provided")
-            
+            raise ValueError(
+                "Unable to create Subjective Scoring Model - No API key provided"
+            )
+
         # Use provided key or fallback to environment variable
         if key is not None:
             actual_key = key
         else:
             actual_key = api_key
-            
+
         # Initialize OpenAI client
         self.client = openai.OpenAI(api_key=actual_key)
-        logging.info(f"Created Subjective Scoring Model using the provided key. Using model: {self.model}")
-    
+        logging.info(
+            f"Created Subjective Scoring Model using the provided key. Using model: {self.model}"
+        )
+
     def set_debug(self, debug: bool = True) -> None:
         """
         Enable or disable debug mode.
-        
+
         Args:
             debug: Whether to enable debug mode (default: True)
         """
@@ -71,15 +78,17 @@ class SubjectiveScoreModel_Instance:
     def requires_evaluation(self) -> bool:
         """
         Whether this model requires harness evaluation.
-        
+
         Default is True for backward compatibility.
-        
+
         Returns:
             bool: True (standard models require evaluation)
         """
         return True
-    
-    def subjective_score(self, response: str, reference: str, problem_prompt: str = "") -> tuple:
+
+    def subjective_score(
+        self, response: str, reference: str, problem_prompt: str = ""
+    ) -> tuple:
         """
         Calculate a subjective score for a response compared to a reference answer.
 
@@ -92,9 +101,9 @@ class SubjectiveScoreModel_Instance:
             Tuple of (score, reasoning) where score is a float 0.0-1.0 (or None on error)
             and reasoning is a string explaining the score (or error message).
         """
-        if not hasattr(self, 'client'):
+        if not hasattr(self, "client"):
             return (None, "OpenAI client not initialized")
-        
+
         # Create a system prompt specific to subjective scoring task
         system_prompt = """You are an expert at evaluating the quality of responses compared to reference solutions.
 Your task is to score how well a candidate response matches the reference solution on a scale from 0.0 to 1.0,
@@ -118,7 +127,7 @@ The response should be in the form of a JSON object with the following fields:
     "reasoning": <string>
 }
 """
-        
+
         # Use custom prompt if provided, otherwise use default prompt with problem context
         user_prompt = f"""Please evaluate the following candidate response against the reference solution.
 Score the match on a scale from 0.0 to 1.0, where 0.0 means no match at all and 1.0 means a perfect match.
@@ -149,20 +158,20 @@ An example response is:
     "reasoning": "The candidate response addresses the original problem well, but lacks some depth in the analysis."
 }}
 """
-        
+
         if self.debug:
             print(f"Sending scoring request using model: {self.model}")
-        
+
         try:
             # Call the OpenAI API for scoring
             completion = self.client.chat.completions.create(
                 model=self.model,
                 messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
+                    {"role": "user", "content": user_prompt},
+                ],
             )
-            
+
             result_text = completion.choices[0].message.content
             if result_text is None:
                 logging.error("Subjective scoring model returned None content")
@@ -183,9 +192,13 @@ An example response is:
             try:
                 # Extract JSON from the response (it might be wrapped in markdown code blocks)
                 if "```json" in result_text:
-                    json_content = result_text.split("```json")[1].rsplit("```", 1)[0].strip()
+                    json_content = (
+                        result_text.split("```json")[1].rsplit("```", 1)[0].strip()
+                    )
                 elif "```" in result_text:
-                    json_content = result_text.split("```")[1].rsplit("```", 1)[0].strip()
+                    json_content = (
+                        result_text.split("```")[1].rsplit("```", 1)[0].strip()
+                    )
                 else:
                     json_content = result_text
 
@@ -194,28 +207,40 @@ An example response is:
                 except (json.JSONDecodeError, ValueError):
                     # Fallback: search for a JSON object containing "score" anywhere in the text
                     # (handles reasoning models that include preamble before the JSON)
-                    json_match = re.search(r'\{[^{}]*"score"\s*:[^{}]*\}', result_text, re.DOTALL)
+                    json_match = re.search(
+                        r'\{[^{}]*"score"\s*:[^{}]*\}', result_text, re.DOTALL
+                    )
                     if json_match:
                         result = _parse_score_json(json_match.group())
                     else:
-                        logging.error(f"Failed to extract JSON from response: {result_text[:300]}")
-                        return (None, f"Failed to extract JSON from response: {result_text[:300]}")
+                        logging.error(
+                            f"Failed to extract JSON from response: {result_text[:300]}"
+                        )
+                        return (
+                            None,
+                            f"Failed to extract JSON from response: {result_text[:300]}",
+                        )
 
                 score = float(result["score"])
                 score = max(0.0, min(1.0, score))
 
-                reasoning = result.get('reasoning', 'No reasoning provided')
+                reasoning = result.get("reasoning", "No reasoning provided")
                 if self.debug:
                     print(f"Score: {score}/1.0")
                     print(f"Reasoning: {reasoning}")
                 # Always log reasoning so low/unexpected scores can be debugged
-                logging.info(f"Subjective score={score:.3f} reasoning={reasoning[:200]}")
+                logging.info(
+                    f"Subjective score={score:.3f} reasoning={reasoning[:200]}"
+                )
                 return (score, reasoning)
 
             except (json.JSONDecodeError, ValueError) as e:
                 logging.error(f"Failed to parse JSON: {str(e)}")
                 logging.error(f"Raw response was: {result_text[:300]}")
-                return (None, f"Failed to parse JSON: {str(e)}. Raw: {result_text[:300]}")
+                return (
+                    None,
+                    f"Failed to parse JSON: {str(e)}. Raw: {result_text[:300]}",
+                )
 
         except Exception as e:
             logging.error(f"Error in subjective scoring: {str(e)}")

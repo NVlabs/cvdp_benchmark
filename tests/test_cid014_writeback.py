@@ -82,8 +82,7 @@ def exercise(
 def baseline_user(inputs: dict[str, str], outputs: list[str]) -> str:
     """Return the established user prompt for paths unchanged by PR #54."""
     prompt = "".join(
-        f"\nConsider the following content for the file {name}:"
-        f"\n```\n{text}\n```"
+        f"\nConsider the following content for the file {name}:\n```\n{text}\n```"
         for name, text in inputs.items()
     )
     prompt += f"\nProvide me one answer for this request: {REQUEST}\n"
@@ -113,13 +112,9 @@ class Cid014WritebackTest(unittest.TestCase):
             self.root, {"rtl/dut.sv": DUT}, ["rtl/dut.sv"], COMPLETE
         )
         self.assertIn("return that whole file", messages[0]["content"])
-        self.assertNotIn(
-            "only respond with the assertions", messages[0]["content"]
-        )
+        self.assertNotIn("only respond with the assertions", messages[0]["content"])
         self.assertIn("rtl/dut.sv is shown above", messages[1]["content"])
-        self.assertIn(
-            "your response replaces all of it", messages[1]["content"]
-        )
+        self.assertIn("your response replaces all of it", messages[1]["content"])
         self.assertEqual(result, {"rtl/dut.sv": COMPLETE})
         self.assertEqual(disk, result)
 
@@ -133,7 +128,9 @@ class Cid014WritebackTest(unittest.TestCase):
 
     def test_fenced_complete_response_is_written_without_fence(self) -> None:
         _, _, disk = exercise(
-            self.root, {"rtl/dut.sv": DUT}, ["rtl/dut.sv"],
+            self.root,
+            {"rtl/dut.sv": DUT},
+            ["rtl/dut.sv"],
             f"```systemverilog\n{COMPLETE}\n```",
         )
         self.assertEqual(disk["rtl/dut.sv"], COMPLETE + "\n")
@@ -142,9 +139,7 @@ class Cid014WritebackTest(unittest.TestCase):
         inputs = {"rtl/dut.sv": DUT}
         outputs = ["verif/assertions.sv"]
         _, messages, disk = exercise(self.root, inputs, outputs, ASSERTION)
-        self.assertEqual(
-            messages[1]["content"], baseline_user(inputs, outputs)
-        )
+        self.assertEqual(messages[1]["content"], baseline_user(inputs, outputs))
         self.assertEqual(disk["rtl/dut.sv"], DUT)
         self.assertEqual(disk[outputs[0]], ASSERTION)
 
@@ -155,23 +150,23 @@ class Cid014WritebackTest(unittest.TestCase):
             "verif/helper.sv": "module helper; endmodule",
             "rtl/dut.sv": COMPLETE,
         }
-        response = json.dumps({
-            "code": [{name: text} for name, text in generated.items()]
-        })
-        _, messages, disk = exercise(self.root, inputs, outputs, response)
-        self.assertEqual(
-            messages[1]["content"], baseline_user(inputs, outputs)
+        response = json.dumps(
+            {"code": [{name: text} for name, text in generated.items()]}
         )
+        _, messages, disk = exercise(self.root, inputs, outputs, response)
+        self.assertEqual(messages[1]["content"], baseline_user(inputs, outputs))
         self.assertIn("JSON schemas", messages[0]["content"])
         self.assertEqual(disk, {**inputs, **generated})
 
     def test_multiple_outputs_do_not_merge_assertion_fragments(self) -> None:
-        response = json.dumps({
-            "code": [{"rtl/dut.sv": ASSERTION}, {"verif/helper.sv": ""}]
-        })
+        response = json.dumps(
+            {"code": [{"rtl/dut.sv": ASSERTION}, {"verif/helper.sv": ""}]}
+        )
         _, _, disk = exercise(
-            self.root, {"rtl/dut.sv": DUT},
-            ["rtl/dut.sv", "verif/helper.sv"], response,
+            self.root,
+            {"rtl/dut.sv": DUT},
+            ["rtl/dut.sv", "verif/helper.sv"],
+            response,
         )
         self.assertEqual(disk["rtl/dut.sv"], ASSERTION)
 
@@ -194,9 +189,7 @@ class Cid014WritebackTest(unittest.TestCase):
             "the RTL code translated from the specification.\n"
         )
         self.assertEqual(messages[0]["content"], expected_system)
-        self.assertEqual(
-            messages[1]["content"], baseline_user(inputs, outputs)
-        )
+        self.assertEqual(messages[1]["content"], baseline_user(inputs, outputs))
         self.assertEqual(disk["rtl/dut.sv"], COMPLETE)
 
     def test_cid016_existing_output_gets_structural_guidance(self) -> None:
@@ -205,14 +198,15 @@ class Cid014WritebackTest(unittest.TestCase):
         )
         self.assertIn("RTL Debugging and Bug Fixing", messages[0]["content"])
         self.assertNotIn("assertions added", messages[0]["content"])
-        self.assertIn(
-            "your response replaces all of it", messages[1]["content"]
-        )
+        self.assertIn("your response replaces all of it", messages[1]["content"])
 
     def test_cid010_ignores_output_paths_for_comprehension(self) -> None:
         _, messages, disk = exercise(
-            self.root, {"rtl/dut.sv": DUT}, ["rtl/dut.sv"],
-            json.dumps({"response": "answer"}), 10,
+            self.root,
+            {"rtl/dut.sv": DUT},
+            ["rtl/dut.sv"],
+            json.dumps({"response": "answer"}),
+            10,
         )
         self.assertIn(
             'format: { "response": "<your answer here>" }',

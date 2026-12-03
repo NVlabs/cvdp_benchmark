@@ -25,7 +25,10 @@ class NativeCLIValidationTests(unittest.TestCase):
     def test_invalid_memory_limit_fails_before_dataset_or_output_preparation(self):
         for script in ("run_benchmark.py", "run_samples.py"):
             for setting in ("DOCKER_AGENT_MEMORY_LIMIT", "DOCKER_HARNESS_MEMORY_LIMIT"):
-                with self.subTest(script=script, setting=setting), tempfile.TemporaryDirectory() as temporary:
+                with (
+                    self.subTest(script=script, setting=setting),
+                    tempfile.TemporaryDirectory() as temporary,
+                ):
                     root = Path(temporary)
                     prefix = root / "output"
                     # An absent dataset would fail if startup continued into data
@@ -38,10 +41,21 @@ class NativeCLIValidationTests(unittest.TestCase):
                         setting: "12 g",
                     }
                     result = subprocess.run(
-                        [sys.executable, str(REPO_ROOT / script),
-                         "-f", str(root / "missing-synthetic.jsonl"),
-                         "-p", str(prefix), "--llm", "--model", "synthetic-unused"],
-                        cwd=root, env=environment, capture_output=True, text=True,
+                        [
+                            sys.executable,
+                            str(REPO_ROOT / script),
+                            "-f",
+                            str(root / "missing-synthetic.jsonl"),
+                            "-p",
+                            str(prefix),
+                            "--llm",
+                            "--model",
+                            "synthetic-unused",
+                        ],
+                        cwd=root,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
                         timeout=30,
                     )
                     output = result.stdout + result.stderr
@@ -54,16 +68,33 @@ class NativeCLIValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             parser = argparse.ArgumentParser()
             add_common_arguments(parser)
-            args = parser.parse_args([
-                "-f", "synthetic-unused.jsonl", "-p", str(Path(temporary) / "run"),
-                "-q", "37",
-            ])
+            args = parser.parse_args(
+                [
+                    "-f",
+                    "synthetic-unused.jsonl",
+                    "-p",
+                    str(Path(temporary) / "run"),
+                    "-q",
+                    "37",
+                ]
+            )
             validation = {"required": False, "validation_passed": True}
             with (
-                patch("src.commercial_eda.validate_commercial_eda_setup", return_value=validation),
+                patch(
+                    "src.commercial_eda.validate_commercial_eda_setup",
+                    return_value=validation,
+                ),
                 patch("src.commercial_eda.print_commercial_eda_info"),
-                patch.object(run_samples.network_util, "generate_network_name", return_value="synthetic-network"),
-                patch.object(run_samples.network_util, "create_docker_network", return_value=False),
+                patch.object(
+                    run_samples.network_util,
+                    "generate_network_name",
+                    return_value="synthetic-network",
+                ),
+                patch.object(
+                    run_samples.network_util,
+                    "create_docker_network",
+                    return_value=False,
+                ),
                 patch.object(run_samples.subprocess, "run") as execute,
                 patch.object(run_samples, "combine_reports"),
                 redirect_stdout(io.StringIO()),
@@ -78,7 +109,9 @@ class NativeCLIValidationTests(unittest.TestCase):
                 # would make the benchmark CLI reject the sample before running.
                 forwarded = parser.parse_args(command[2:])
                 self.assertEqual(forwarded.queue_timeout, 37)
-                self.assertEqual(forwarded.prefix, str(Path(temporary) / "run" / f"sample_{index}"))
+                self.assertEqual(
+                    forwarded.prefix, str(Path(temporary) / "run" / f"sample_{index}")
+                )
 
 
 if __name__ == "__main__":

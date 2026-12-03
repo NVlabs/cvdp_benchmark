@@ -12,15 +12,29 @@ import subprocess
 # These pathspecs cover code, documentation, tests, and build configuration;
 # Git's normal ignore rules also exclude generated files from the check.
 RUNNER_PATHS = (
-    "*.py", "*.sh", "*.toml", "*.cfg", "*.ini", "*.yml", "*.yaml", "*.md",
-    "requirements*.txt", "Dockerfile*", ".env.example", ".gitignore", "VERSION",
+    "*.py",
+    "*.sh",
+    "*.toml",
+    "*.cfg",
+    "*.ini",
+    "*.yml",
+    "*.yaml",
+    "*.md",
+    "requirements*.txt",
+    "Dockerfile*",
+    ".env.example",
+    ".gitignore",
+    "VERSION",
 )
 
 
 def _git(root, *args):
     return subprocess.run(
-        ["git", "-C", str(root), *args], check=True, capture_output=True,
-        text=True, timeout=5,
+        ["git", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=5,
     ).stdout.strip()
 
 
@@ -44,7 +58,9 @@ def _collect_runner_provenance(root):
     result["runner_commit"] = commit
     result["runner_provenance"] = "git"
     try:
-        description = _git(root, "describe", "--tags", "--always", "--abbrev=12", "HEAD")
+        description = _git(
+            root, "describe", "--tags", "--always", "--abbrev=12", "HEAD"
+        )
     except (OSError, subprocess.SubprocessError):
         description = commit[:12]
         result["runner_provenance"] = "partial"
@@ -52,9 +68,16 @@ def _collect_runner_provenance(root):
         description = "git-" + description
     result["runner_version"] = description
     try:
-        result["runner_dirty"] = bool(_git(
-            root, "status", "--porcelain", "--untracked-files=all", "--", *RUNNER_PATHS,
-        ))
+        result["runner_dirty"] = bool(
+            _git(
+                root,
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                *RUNNER_PATHS,
+            )
+        )
     except (OSError, subprocess.SubprocessError):
         result["runner_provenance"] = "partial"
     if result["runner_dirty"]:

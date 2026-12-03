@@ -76,21 +76,30 @@ def _prepare_claude_home(env, auth_mode):
     copied_credentials = False
 
     try:
-        copied_credentials = _copy_file_if_present(
-            os.path.join(HOST_CLAUDE_MOUNT, ".credentials.json"),
-            os.path.join(claude_config_dir, ".credentials.json"),
-            0o600,
-        ) or copied_credentials
-        copied_credentials = _copy_file_if_present(
-            os.path.join(HOST_CLAUDE_MOUNT, ".claude.json"),
-            os.path.join(RUNTIME_HOME, ".claude.json"),
-            0o600,
-        ) or copied_credentials
-        copied_credentials = _copy_file_if_present(
-            os.path.join(HOST_CLAUDE_MOUNT, ".claude.json"),
-            os.path.join(claude_config_dir, ".claude.json"),
-            0o600,
-        ) or copied_credentials
+        copied_credentials = (
+            _copy_file_if_present(
+                os.path.join(HOST_CLAUDE_MOUNT, ".credentials.json"),
+                os.path.join(claude_config_dir, ".credentials.json"),
+                0o600,
+            )
+            or copied_credentials
+        )
+        copied_credentials = (
+            _copy_file_if_present(
+                os.path.join(HOST_CLAUDE_MOUNT, ".claude.json"),
+                os.path.join(RUNTIME_HOME, ".claude.json"),
+                0o600,
+            )
+            or copied_credentials
+        )
+        copied_credentials = (
+            _copy_file_if_present(
+                os.path.join(HOST_CLAUDE_MOUNT, ".claude.json"),
+                os.path.join(claude_config_dir, ".claude.json"),
+                0o600,
+            )
+            or copied_credentials
+        )
         copied_settings = _copy_file_if_present(
             os.path.join(HOST_CLAUDE_MOUNT, "settings.json"),
             os.path.join(claude_config_dir, "settings.json"),
@@ -154,7 +163,10 @@ def _resolve_auth_mode(env, host_auth_ready):
             )
             sys.exit(1)
         if not has_oauth_token:
-            print("ERROR: oauth auth mode requires CLAUDE_CODE_OAUTH_TOKEN", file=sys.stderr)
+            print(
+                "ERROR: oauth auth mode requires CLAUDE_CODE_OAUTH_TOKEN",
+                file=sys.stderr,
+            )
             sys.exit(1)
         return auth_mode, "oauth-token"
 
@@ -229,11 +241,13 @@ def _build_claude_command(env, auth_path):
     if use_bare:
         command.append("--bare")
 
-    command.extend([
-        "-p",
-        "--dangerously-skip-permissions",
-        "--no-session-persistence",
-    ])
+    command.extend(
+        [
+            "-p",
+            "--dangerously-skip-permissions",
+            "--no-session-persistence",
+        ]
+    )
 
     if not use_bare:
         command.extend(["--setting-sources", "user"])
@@ -287,9 +301,11 @@ def main():
     task = _apply_benchmark_workspace_rules(task, os.environ)
 
     # Check for max turns configuration
-    max_turns = os.environ.get('CLAUDE_CODE_MAX_TURNS', None)
+    max_turns = os.environ.get("CLAUDE_CODE_MAX_TURNS", None)
     if max_turns:
-        print(f"Configuring Claude to use up to {max_turns} agent turns for fair comparison")
+        print(
+            f"Configuring Claude to use up to {max_turns} agent turns for fair comparison"
+        )
         # Prepend turn requirement instructions to the task
         turn_requirement = f"""IMPORTANT: For fair comparison with other agents, you may use up to {max_turns} agent turns to complete this task.
 
@@ -321,14 +337,14 @@ Task:
     print(f"Using Claude Code auth mode: {auth_mode}")
 
     if _parse_bool(env.get("CVDP_CLAUDE_ENABLE_TELEMETRY"), False):
-        env['CLAUDE_CODE_ENABLE_TELEMETRY'] = '1'
+        env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
         print("Claude Code telemetry is enabled by request")
     else:
-        env.setdefault('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', '1')
+        env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
 
-    env.setdefault('CLAUDE_CODE_SKIP_PROMPT_HISTORY', '1')
-    env.setdefault('CLAUDE_CODE_DISABLE_WEB_SEARCH', '1')
-    env.setdefault('CLAUDE_CODE_DISABLE_WEB_FETCH', '1')
+    env.setdefault("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1")
+    env.setdefault("CLAUDE_CODE_DISABLE_WEB_SEARCH", "1")
+    env.setdefault("CLAUDE_CODE_DISABLE_WEB_FETCH", "1")
     print("Claude prompt history is disabled for this benchmark run")
     print("Claude web search and fetch tools are disabled when supported by the CLI")
 
@@ -356,12 +372,13 @@ Task:
             text=True,
             env=env,
             cwd="/code",
-            capture_output=False  # Let output go directly to stdout/stderr
+            capture_output=False,  # Let output go directly to stdout/stderr
         )
         sys.exit(result.returncode)
     except Exception as e:
         print(f"\nError running Claude: {e}", file=sys.stderr)
         sys.exit(1)
+
 
 if __name__ == "__main__":
     main()

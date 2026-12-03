@@ -6,6 +6,7 @@
 Compose is deliberately not emulated generally. Unsupported execution semantics
 fail during export, before a Harbor job can spend resources on invalid grading.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -31,8 +32,12 @@ CODE_ROOT = "/sandbox/workspace/code"
 TEST_ROOT = "/tests"
 PLAN_NAME = ".harbor_verifier_plan.json"
 RESERVED_TEST_FILES = {"test.sh", "verifier.py", PLAN_NAME, ".harbor_verifier_plan"}
-PATH_REWRITES = (("/code/src", "/tests/src"), ("/code", CODE_ROOT),
-                 ("/src", "/tests/src"), ("/rundir", f"{CODE_ROOT}/rundir"))
+PATH_REWRITES = (
+    ("/code/src", "/tests/src"),
+    ("/code", CODE_ROOT),
+    ("/src", "/tests/src"),
+    ("/rundir", f"{CODE_ROOT}/rundir"),
+)
 
 
 @dataclass
@@ -55,7 +60,9 @@ def ensure_dict(value: Any) -> dict:
 
 
 def task_dir_name(task_id: str) -> str:
-    if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}", task_id):
+    if not isinstance(task_id, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}", task_id
+    ):
         raise ValueError(f"Unsafe CVDP task id: {task_id!r}")
     name = re.sub(r"^cvdp_agentic_", "", task_id).lower()
     if not name:
@@ -64,7 +71,11 @@ def task_dir_name(task_id: str) -> str:
 
 
 def split_name(name: str) -> str:
-    return "commercial" if "commercial" in name and "no_commercial" not in name else "no_commercial"
+    return (
+        "commercial"
+        if "commercial" in name and "no_commercial" not in name
+        else "no_commercial"
+    )
 
 
 def _categories(value: Any) -> list:
@@ -75,14 +86,20 @@ def _categories(value: Any) -> list:
 
 
 def extract_category(categories: Any) -> str:
-    found = [item for item in _categories(categories) if isinstance(item, str) and re.fullmatch(r"cid[0-9]{3}", item)]
+    found = [
+        item
+        for item in _categories(categories)
+        if isinstance(item, str) and re.fullmatch(r"cid[0-9]{3}", item)
+    ]
     if len(found) != 1:
         raise ValueError("Exactly one cidXXX category is required")
     return found[0]
 
 
 def extract_difficulty(categories: Any) -> str:
-    found = [item for item in _categories(categories) if item in ("easy", "medium", "hard")]
+    found = [
+        item for item in _categories(categories) if item in ("easy", "medium", "hard")
+    ]
     return found[0] if found else "medium"
 
 
@@ -104,15 +121,25 @@ def validate_task_metadata(row: dict) -> dict:
             raise ValueError("Heavy agentic context must contain only repo and commit")
         if not isinstance(context["repo"], str) or not context["repo"].strip():
             raise ValueError("Heavy context requires a nonempty repository reference")
-        if not isinstance(context["commit"], str) or not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", context["commit"]):
+        if not isinstance(context["commit"], str) or not re.fullmatch(
+            r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", context["commit"]
+        ):
             raise ValueError("Heavy context requires a full commit hash")
     elif any(key in context for key in ("repo", "commit")):
-        raise ValueError(f"{task_id}: repository/commit context is unsupported by Harbor")
+        raise ValueError(
+            f"{task_id}: repository/commit context is unsupported by Harbor"
+        )
     if int(category[3:]) not in SUPPORTED_CATEGORIES:
-        raise ValueError(f"{task_id}: category {category} is unsupported; only noncommercial binary code generation is supported")
-    return {"id": task_id, "task_name": name, "category": category,
-            "difficulty": extract_difficulty(row["categories"]),
-            "workspace_kind": "heavy" if heavy else "standard"}
+        raise ValueError(
+            f"{task_id}: category {category} is unsupported; only noncommercial binary code generation is supported"
+        )
+    return {
+        "id": task_id,
+        "task_name": name,
+        "category": category,
+        "difficulty": extract_difficulty(row["categories"]),
+        "workspace_kind": "heavy" if heavy else "standard",
+    }
 
 
 def _safe_path(value: str) -> str:
@@ -137,13 +164,21 @@ def _files(value: Any, *, harness: bool = False) -> dict[str, str]:
             continue
         if not isinstance(content, str):
             raise ValueError(f"File {name!r} must contain text")
-        if harness and (name in RESERVED_TEST_FILES or name.split("/")[0] in RESERVED_TEST_FILES):
-            raise ValueError(f"Harness path collides with generated verifier file: {name}")
+        if harness and (
+            name in RESERVED_TEST_FILES or name.split("/")[0] in RESERVED_TEST_FILES
+        ):
+            raise ValueError(
+                f"Harness path collides with generated verifier file: {name}"
+            )
         if not harness and name in STANDARD_DIRS:
             raise ValueError(f"Context path collides with workspace directory: {name}")
         result[name] = content
     for name in result:
-        if any(str(parent) in result for parent in PurePosixPath(name).parents if str(parent) != "."):
+        if any(
+            str(parent) in result
+            for parent in PurePosixPath(name).parents
+            if str(parent) != "."
+        ):
             raise ValueError(f"File/directory collision in task files: {name}")
     return result
 
@@ -158,16 +193,24 @@ def row_to_harbor_fields(row: dict) -> tuple[dict, dict, str]:
     prompt = source.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("Task prompt must be nonempty text")
-    return _files(source.get("context")), _files(row.get("harness"), harness=True), prompt
+    return (
+        _files(source.get("context")),
+        _files(row.get("harness"), harness=True),
+        prompt,
+    )
 
 
 def remap_harness_paths(value: str) -> str:
     for old, new in PATH_REWRITES:
         # HDL tools commonly attach paths to flags (-I/code/rtl, -y/code/rtl).
         # Keep the token boundary so ../src and -I../rtl remain relative.
-        value = re.sub(r"(?<![\w/\.~-])(?P<option>--?[A-Za-z][A-Za-z0-9_-]*)?"
-                       + re.escape(old) + r"(?=/|$|[\s'\"])",
-                       lambda match: (match.group("option") or "") + new, value)
+        value = re.sub(
+            r"(?<![\w/\.~-])(?P<option>--?[A-Za-z][A-Za-z0-9_-]*)?"
+            + re.escape(old)
+            + r"(?=/|$|[\s'\"])",
+            lambda match: (match.group("option") or "") + new,
+            value,
+        )
     return value
 
 
@@ -177,8 +220,13 @@ def normalize_instruction_paths(prompt: str) -> str:
 
 def build_workspace_hint(prompt: str, output_paths: list[str] | None = None) -> str:
     """Use only public layout and explicitly supplied public output filenames."""
-    lines = ["", "## Workspace layout", "", "Work in `/sandbox/workspace/code`.",
-             "Public project directories are `docs/`, `rtl/`, `verif/`, and `rundir/`."]
+    lines = [
+        "",
+        "## Workspace layout",
+        "",
+        "Work in `/sandbox/workspace/code`.",
+        "Public project directories are `docs/`, `rtl/`, `verif/`, and `rundir/`.",
+    ]
     paths = [path for path in (output_paths or []) if path not in prompt]
     if paths:
         lines += ["", "Requested output files:"] + [f"- `{path}`" for path in paths]
@@ -192,7 +240,9 @@ def _compose_literal(value: str) -> str:
         raise ValueError("NUL bytes are unsupported")
     value = value.replace("$$", sentinel)
     if re.search(r"\$(?:[A-Za-z_]|\{)", value):
-        raise ValueError("Compose variable interpolation is unsupported; use literal values or escape dollars as $$")
+        raise ValueError(
+            "Compose variable interpolation is unsupported; use literal values or escape dollars as $$"
+        )
     return value.replace(sentinel, "$")
 
 
@@ -208,10 +258,17 @@ def parse_env_file(content: str, *, remap_paths: bool = True) -> dict[str, str]:
             raise ValueError(f"Invalid dotenv syntax at line {binding.original.line}")
         if binding.key is None:
             continue
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", binding.key) or binding.value is None:
+        if (
+            not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", binding.key)
+            or binding.value is None
+        ):
             raise ValueError("env_file must define literal KEY=value entries")
-        raw = re.sub(r"^\s*(?:export\s+)?[^=]*=\s*", "", binding.original.string, count=1)
-        value = binding.value if raw.startswith("'") else _compose_literal(binding.value)
+        raw = re.sub(
+            r"^\s*(?:export\s+)?[^=]*=\s*", "", binding.original.string, count=1
+        )
+        value = (
+            binding.value if raw.startswith("'") else _compose_literal(binding.value)
+        )
         result[binding.key] = remap_harness_paths(value) if remap_paths else value
     return result
 
@@ -234,8 +291,14 @@ def _inline_environment(value: Any, *, remap_paths: bool = True) -> dict[str, st
     for key, val in entries.items():
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValueError("Invalid environment key")
-        if val is None or isinstance(val, bool) or not isinstance(val, (str, int, float)):
-            raise ValueError(f"Environment {key} must have a literal string or numeric value")
+        if (
+            val is None
+            or isinstance(val, bool)
+            or not isinstance(val, (str, int, float))
+        ):
+            raise ValueError(
+                f"Environment {key} must have a literal string or numeric value"
+            )
         literal = _compose_literal(str(val))
         result[key] = remap_harness_paths(literal) if remap_paths else literal
     return result
@@ -250,16 +313,24 @@ def configured_docker_image(split: str) -> str:
 def _image(value: Any) -> str:
     if not isinstance(value, str):
         raise ValueError("Compose image must name the configured OSS image")
-    images = {"__OSS_SIM_IMAGE__": config.get("OSS_SIM_IMAGE"),
-              "__OSS_PNR_IMAGE__": config.get("OSS_PNR_IMAGE")}
+    images = {
+        "__OSS_SIM_IMAGE__": config.get("OSS_SIM_IMAGE"),
+        "__OSS_PNR_IMAGE__": config.get("OSS_PNR_IMAGE"),
+    }
     if value in images:
         value = images[value]
-    if value not in images.values() or not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*", value):
+    if (
+        value not in images.values()
+        or not isinstance(value, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*", value)
+    ):
         raise ValueError("Only the configured OSS_SIM_IMAGE/OSS_PNR_IMAGE is supported")
     return value
 
 
-def _dockerfile(harness: dict, *, remap_paths: bool = True) -> tuple[str, dict[str, str]]:
+def _dockerfile(
+    harness: dict, *, remap_paths: bool = True
+) -> tuple[str, dict[str, str]]:
     content = harness.get("Dockerfile")
     if not content:
         raise ValueError("Compose build requires a Dockerfile")
@@ -276,16 +347,34 @@ def _dockerfile(harness: dict, *, remap_paths: bool = True) -> tuple[str, dict[s
         elif op == "WORKDIR":
             # Native Repository.docker_cmd overrides Dockerfile WORKDIR.
             if not arguments.startswith("/") or "$" in arguments:
-                raise ValueError("Only literal absolute Dockerfile WORKDIR is supported")
+                raise ValueError(
+                    "Only literal absolute Dockerfile WORKDIR is supported"
+                )
         elif op == "ENV":
             fields = shlex.split(arguments)
-            if not fields or any("=" not in item for item in fields) or "$" in arguments:
-                raise ValueError("Only literal Dockerfile ENV KEY=value syntax is supported")
+            if (
+                not fields
+                or any("=" not in item for item in fields)
+                or "$" in arguments
+            ):
+                raise ValueError(
+                    "Only literal Dockerfile ENV KEY=value syntax is supported"
+                )
             environment.update(_inline_environment(fields, remap_paths=remap_paths))
         elif op == "COPY":
-            fields = json.loads(arguments) if arguments.startswith("[") else shlex.split(arguments)
-            if len(fields) != 2 or fields[0].rstrip("/").removeprefix("./") != "src" or fields[1].rstrip("/") not in ("/src", "/code/src"):
-                raise ValueError("Only Dockerfile COPY src/ to /src/ or /code/src/ is supported")
+            fields = (
+                json.loads(arguments)
+                if arguments.startswith("[")
+                else shlex.split(arguments)
+            )
+            if (
+                len(fields) != 2
+                or fields[0].rstrip("/").removeprefix("./") != "src"
+                or fields[1].rstrip("/") not in ("/src", "/code/src")
+            ):
+                raise ValueError(
+                    "Only Dockerfile COPY src/ to /src/ or /code/src/ is supported"
+                )
             # Hidden src is supplied by Harbor after the agent, never baked in.
         else:
             raise ValueError(f"Unsupported Dockerfile instruction: {op}")
@@ -306,8 +395,11 @@ def _validate_volumes(volumes: Any, *, heavy: bool = False) -> list[dict]:
         # Some wrapper harnesses also declare this legacy nested external
         # mount. Repository.restore_files removes it before native execution;
         # accept the declaration without resolving or mounting its host source.
-        standard |= {("./external", "/code"), (".", "/code"),
-                     ("../../external", "/code/external")}
+        standard |= {
+            ("./external", "/code"),
+            (".", "/code"),
+            ("../../external", "/code/external"),
+        }
     mounts = []
     for volume in volumes:
         fields = volume.split(":") if isinstance(volume, str) else []
@@ -336,9 +428,19 @@ def extract_verifier_plan(harness: dict, *, heavy: bool = False) -> dict:
         raise ValueError("Compose requires at least one verifier service")
     plan = []
     selected_image = None
-    allowed = {"image", "build", "command", "env_file", "environment", "working_dir", "volumes"}
+    allowed = {
+        "image",
+        "build",
+        "command",
+        "env_file",
+        "environment",
+        "working_dir",
+        "volumes",
+    }
     for name in services:
-        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+        if not isinstance(name, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*", name
+        ):
             raise ValueError("Invalid Compose service name")
     limitations = {"shared_container_between_services"}
     workdir_root = "/rundir" if heavy else f"{CODE_ROOT}/rundir"
@@ -346,12 +448,20 @@ def extract_verifier_plan(harness: dict, *, heavy: bool = False) -> dict:
     for name in sorted(services):
         service = services[name]
         if not isinstance(service, dict) or set(service) - allowed:
-            raise ValueError(f"Service {name}: unsupported Compose fields {sorted(set(service or {}) - allowed)}")
+            raise ValueError(
+                f"Service {name}: unsupported Compose fields {sorted(set(service or {}) - allowed)}"
+            )
         environment = {}
         if "build" in service:
             build = service["build"]
-            if build != "." and build != {"context": "."} and build != {"context": ".", "dockerfile": "Dockerfile"}:
-                raise ValueError("Only Compose build of ./Dockerfile without build arguments is supported")
+            if (
+                build != "."
+                and build != {"context": "."}
+                and build != {"context": ".", "dockerfile": "Dockerfile"}
+            ):
+                raise ValueError(
+                    "Only Compose build of ./Dockerfile without build arguments is supported"
+                )
             image, environment = _dockerfile(harness, remap_paths=not heavy)
             if "image" in service and _image(service["image"]) != image:
                 raise ValueError("Compose image and Dockerfile FROM disagree")
@@ -361,12 +471,18 @@ def extract_verifier_plan(harness: dict, *, heavy: bool = False) -> dict:
             raise ValueError("All verifier services must use the same OSS image")
         selected_image = image
         workdir = service.get("working_dir", "/code/rundir")
-        if not isinstance(workdir, str) or not workdir.startswith("/") or "\x00" in workdir:
+        if (
+            not isinstance(workdir, str)
+            or not workdir.startswith("/")
+            or "\x00" in workdir
+        ):
             raise ValueError("Only literal absolute Compose working_dir is supported")
         _compose_literal(workdir)
         # Native docker compose run -w /code/rundir overrides this declaration.
         mounts = _validate_volumes(service.get("volumes"), heavy=heavy)
-        if not heavy and any(mount["target"] == "/src" and mount["read_only"] for mount in mounts):
+        if not heavy and any(
+            mount["target"] == "/src" and mount["read_only"] for mount in mounts
+        ):
             limitations.add("hidden_source_read_only_mount_not_enforced")
         env_files = service.get("env_file", [])
         if isinstance(env_files, str):
@@ -380,24 +496,40 @@ def extract_verifier_plan(harness: dict, *, heavy: bool = False) -> dict:
             if filename not in harness:
                 raise ValueError(f"Missing required env_file: {filename}")
             environment.update(parse_env_file(harness[filename], remap_paths=not heavy))
-        environment.update(_inline_environment(service.get("environment"), remap_paths=not heavy))
+        environment.update(
+            _inline_environment(service.get("environment"), remap_paths=not heavy)
+        )
         # Native launcher supplies these after Compose service env settings.
         environment.update(HOME=workdir_root, XDG_CACHE_HOME=f"{workdir_root}/.cache")
         command = service.get("command")
         if isinstance(command, str):
             argv = shlex.split(_compose_literal(command))
-        elif isinstance(command, list) and all(isinstance(item, str) for item in command):
+        elif isinstance(command, list) and all(
+            isinstance(item, str) for item in command
+        ):
             argv = [_compose_literal(item) for item in command]
         else:
-            raise ValueError(f"Service {name}: explicit command string or argv list is required")
+            raise ValueError(
+                f"Service {name}: explicit command string or argv list is required"
+            )
         if not argv or not argv[0] or any("\x00" in item for item in argv):
             raise ValueError(f"Service {name}: command must not be empty")
-        plan.append({"name": name, "argv": argv if heavy else [remap_harness_paths(item) for item in argv],
-                     "environment": environment, "workdir": workdir_root,
-                     "source_mounts": mounts})
-    return {"version": 1, "image": selected_image, "services": plan,
-            "workspace_kind": "heavy" if heavy else "standard",
-            "execution_limitations": sorted(limitations)}
+        plan.append(
+            {
+                "name": name,
+                "argv": argv if heavy else [remap_harness_paths(item) for item in argv],
+                "environment": environment,
+                "workdir": workdir_root,
+                "source_mounts": mounts,
+            }
+        )
+    return {
+        "version": 1,
+        "image": selected_image,
+        "services": plan,
+        "workspace_kind": "heavy" if heavy else "standard",
+        "execution_limitations": sorted(limitations),
+    }
 
 
 def _prepare_task(row: dict, split: str, workspace_hint: bool) -> dict:
@@ -416,8 +548,14 @@ def _prepare_task(row: dict, split: str, workspace_hint: bool) -> dict:
     else:
         context, harness, prompt = row_to_harbor_fields(row)
     if not heavy and any(path.split("/")[0] == "src" for path in context):
-        raise ValueError("Public context cannot use src/: native CVDP reserves /code/src for the verifier")
-    if any(marker in text for text in harness.values() for marker in ("__VERIF_EDA_IMAGE__", "__LICENSE_NETWORK__")):
+        raise ValueError(
+            "Public context cannot use src/: native CVDP reserves /code/src for the verifier"
+        )
+    if any(
+        marker in text
+        for text in harness.values()
+        for marker in ("__VERIF_EDA_IMAGE__", "__LICENSE_NETWORK__")
+    ):
         raise ValueError("Commercial EDA templates are unsupported")
     if heavy:
         # Native applies these substitutions when restoring hidden harness
@@ -425,22 +563,36 @@ def _prepare_task(row: dict, split: str, workspace_hint: bool) -> dict:
         for marker in ("OSS_SIM_IMAGE", "OSS_PNR_IMAGE"):
             value = config.get(marker)
             if value:
-                harness = {name: text.replace(f"__{marker}__", value) for name, text in harness.items()}
+                harness = {
+                    name: text.replace(f"__{marker}__", value)
+                    for name, text in harness.items()
+                }
     plan = extract_verifier_plan(harness, heavy=heavy)
-    instruction = (prompt if heavy else normalize_instruction_paths(prompt)).strip() + "\n"
+    instruction = (
+        prompt if heavy else normalize_instruction_paths(prompt)
+    ).strip() + "\n"
     if workspace_hint:
         output_paths = []
         if "input" in row:
             # Filenames are public output contract; never read output contents.
-            output_paths = [_safe_path(path) for path in ensure_dict(ensure_dict(row.get("output")).get("context"))]
+            output_paths = [
+                _safe_path(path)
+                for path in ensure_dict(ensure_dict(row.get("output")).get("context"))
+            ]
         if heavy:
             instruction += "\n## Workspace layout\n\nWork in `/code`, the prepared public repository.\n"
         else:
             instruction += build_workspace_hint(instruction, output_paths) + "\n"
-    prepared = {"metadata": metadata, "context": context, "harness": harness,
-                "plan": plan, "instruction": instruction}
+    prepared = {
+        "metadata": metadata,
+        "context": context,
+        "harness": harness,
+        "plan": plan,
+        "instruction": instruction,
+    }
     if heavy:
         from .heavy import plan_repository
+
         # Neither reference patch values nor output values enter this path.
         prepared["repository"] = plan_repository(ensure_dict(row["context"]))
     return prepared
@@ -463,6 +615,7 @@ def _write_task(prepared: dict, output_dir: Path, split: str, source: dict) -> P
     repository = None
     if heavy:
         from .heavy import materialize_repository
+
         try:
             code_dir.parent.mkdir(parents=True)
             repository = materialize_repository(prepared["repository"], code_dir)
@@ -484,12 +637,17 @@ def _write_task(prepared: dict, output_dir: Path, split: str, source: dict) -> P
         # task image, keeping the hidden harness out until verification starts.
         dockerfile = f"FROM {image}\nRUN rm -rf /code /src /rundir && mkdir /code\nCOPY workspace/code/ /code/\nWORKDIR /code\n"
     else:
-        dockerfile = f"FROM {image}\nCOPY workspace/ /sandbox/workspace/\nWORKDIR {CODE_ROOT}\n"
+        dockerfile = (
+            f"FROM {image}\nCOPY workspace/ /sandbox/workspace/\nWORKDIR {CODE_ROOT}\n"
+        )
     (env_dir / "Dockerfile").write_text(dockerfile, encoding="utf-8")
     tests_dir = task_dir / "tests"
     tests_dir.mkdir()
     shutil.copy2(TEMPLATES_DIR / "test.sh", tests_dir / "test.sh")
-    shutil.copy2(TEMPLATES_DIR / ("heavy_verifier.py" if heavy else "verifier.py"), tests_dir / "verifier.py")
+    shutil.copy2(
+        TEMPLATES_DIR / ("heavy_verifier.py" if heavy else "verifier.py"),
+        tests_dir / "verifier.py",
+    )
     harness_dir = tests_dir / "harness" if heavy else tests_dir
     if heavy:
         for directory in ("src", "rundir"):
@@ -499,28 +657,53 @@ def _write_task(prepared: dict, output_dir: Path, split: str, source: dict) -> P
             continue
         dest = harness_dir / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content if heavy else remap_harness_paths(content), encoding="utf-8")
-    (tests_dir / PLAN_NAME).write_text(json.dumps(prepared["plan"], indent=2) + "\n", encoding="utf-8")
-    (task_dir / "cvdp-manifest.json").write_text(json.dumps({
-        "schema_version": 1, **metadata, **source,
-        "execution_limitations": prepared["plan"]["execution_limitations"],
-        **({"repository": repository} if heavy else {}),
-    }, indent=2) + "\n", encoding="utf-8")
+        dest.write_text(
+            content if heavy else remap_harness_paths(content), encoding="utf-8"
+        )
+    (tests_dir / PLAN_NAME).write_text(
+        json.dumps(prepared["plan"], indent=2) + "\n", encoding="utf-8"
+    )
+    (task_dir / "cvdp-manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                **metadata,
+                **source,
+                "execution_limitations": prepared["plan"]["execution_limitations"],
+                **({"repository": repository} if heavy else {}),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     return task_dir
 
 
-def convert_task(row: dict, output_dir: Path, split: str, workspace_hint: bool = False) -> Path:
-    return _write_task(_prepare_task(row, split, workspace_hint), Path(output_dir), split, {})
+def convert_task(
+    row: dict, output_dir: Path, split: str, workspace_hint: bool = False
+) -> Path:
+    return _write_task(
+        _prepare_task(row, split, workspace_hint), Path(output_dir), split, {}
+    )
 
 
-def convert_dataset(dataset_path: str | Path, output_dir: str | Path, split: str | None = None,
-                    workspace_hint: bool = False, task_ids: set[str] | None = None,
-                    source_version: str | None = None) -> HarborConversionResult:
+def convert_dataset(
+    dataset_path: str | Path,
+    output_dir: str | Path,
+    split: str | None = None,
+    workspace_hint: bool = False,
+    task_ids: set[str] | None = None,
+    source_version: str | None = None,
+) -> HarborConversionResult:
     """Preflight every selected row, then create fresh task directories only."""
     dataset_path, output_dir = Path(dataset_path), Path(output_dir)
     resolved_split = split or split_name(dataset_path.name)
     data = dataset_path.read_bytes()
-    source = {"source_sha256": hashlib.sha256(data).hexdigest(), "source_version": source_version}
+    source = {
+        "source_sha256": hashlib.sha256(data).hexdigest(),
+        "source_version": source_version,
+    }
     selected = []
     names, ids = set(), set()
     for line in data.decode("utf-8").splitlines():
@@ -537,23 +720,31 @@ def convert_dataset(dataset_path: str | Path, output_dir: str | Path, split: str
             raise ValueError(f"Duplicate or colliding task identity: {metadata['id']}")
         ids.add(metadata["id"])
         names.add(metadata["task_name"])
-        target = output_dir / resolved_split / metadata["category"] / metadata["task_name"]
+        target = (
+            output_dir / resolved_split / metadata["category"] / metadata["task_name"]
+        )
         if target.exists() or target.is_symlink():
             raise ValueError(f"Task export target already exists: {target}")
         selected.append(prepared)
     if task_ids is not None and ids != task_ids:
-        raise ValueError(f"Requested task IDs missing from dataset: {sorted(task_ids - ids)}")
+        raise ValueError(
+            f"Requested task IDs missing from dataset: {sorted(task_ids - ids)}"
+        )
     if not selected:
         raise ValueError("No tasks selected for Harbor export")
     result = HarborConversionResult(output_dir=output_dir, split=resolved_split)
     for prepared in selected:
-        result.task_dirs.append(_write_task(prepared, output_dir, resolved_split, source))
+        result.task_dirs.append(
+            _write_task(prepared, output_dir, resolved_split, source)
+        )
         result.task_ids.append(prepared["metadata"]["id"])
     result.count = len(result.task_dirs)
     return result
 
 
-def load_dataset_index(dataset_path: str | Path, task_ids: set[str] | None = None) -> dict[str, dict]:
+def load_dataset_index(
+    dataset_path: str | Path, task_ids: set[str] | None = None
+) -> dict[str, dict]:
     index, ids = {}, set()
     with Path(dataset_path).open(encoding="utf-8") as source:
         for line in source:
@@ -566,7 +757,9 @@ def load_dataset_index(dataset_path: str | Path, task_ids: set[str] | None = Non
                 continue
             metadata = validate_task_metadata(row)
             if metadata["id"] in ids or metadata["task_name"] in index:
-                raise ValueError(f"Duplicate or colliding task identity: {metadata['id']}")
+                raise ValueError(
+                    f"Duplicate or colliding task identity: {metadata['id']}"
+                )
             ids.add(metadata["id"])
             index[metadata["task_name"]] = metadata
     return index
@@ -575,4 +768,5 @@ def load_dataset_index(dataset_path: str | Path, task_ids: set[str] | None = Non
 def build_raw_results_from_harbor_job(*args, **kwargs):
     """Compatibility import; result accounting is maintained independently."""
     from .results import build_raw_results_from_harbor_job as build_results
+
     return build_results(*args, **kwargs)

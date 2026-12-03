@@ -121,8 +121,14 @@ class CodexAgentTest(unittest.TestCase):
 
     def test_prompt_must_be_an_object_with_a_nonblank_string(self):
         invalid_prompts = [
-            None, [], "a task", {}, {"prompt": None}, {"prompt": 4},
-            {"prompt": ""}, {"prompt": " \t\n"},
+            None,
+            [],
+            "a task",
+            {},
+            {"prompt": None},
+            {"prompt": 4},
+            {"prompt": ""},
+            {"prompt": " \t\n"},
         ]
         for document in invalid_prompts:
             with self.subTest(document=document):
@@ -145,10 +151,12 @@ class CodexAgentTest(unittest.TestCase):
         prompt = json.loads(self.prompt_file.read_text(encoding="utf-8"))["prompt"]
         for value in ("0", "false", "NO", "off"):
             with self.subTest(value=value):
-                result, run, _ = self.run_agent({
-                    "CODEX_API_KEY": "dummy-codex-key",
-                    "CVDP_CODEX_INCLUDE_WORKSPACE_RULES": value,
-                })
+                result, run, _ = self.run_agent(
+                    {
+                        "CODEX_API_KEY": "dummy-codex-key",
+                        "CVDP_CODEX_INCLUDE_WORKSPACE_RULES": value,
+                    }
+                )
                 self.assertEqual(result, 0)
                 self.assertEqual(run.call_args.kwargs["input"], prompt)
 
@@ -162,10 +170,12 @@ class CodexAgentTest(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["input"], prompt)
 
     def test_invalid_workspace_rules_setting_prevents_execution(self):
-        result, run, _ = self.run_agent({
-            "CODEX_API_KEY": "dummy-codex-key",
-            "CVDP_CODEX_INCLUDE_WORKSPACE_RULES": "sometimes",
-        })
+        result, run, _ = self.run_agent(
+            {
+                "CODEX_API_KEY": "dummy-codex-key",
+                "CVDP_CODEX_INCLUDE_WORKSPACE_RULES": "sometimes",
+            }
+        )
         self.assertEqual(result, 1)
         run.assert_not_called()
 
@@ -173,10 +183,17 @@ class CodexAgentTest(unittest.TestCase):
         cases = [
             ({"CODEX_API_KEY": "dummy-codex-secret"}, "dummy-codex-secret"),
             ({"OPENAI_API_KEY": "dummy-openai-secret"}, "dummy-openai-secret"),
-            ({"CODEX_API_KEY": "", "OPENAI_API_KEY": "dummy-openai-secret"},
-             "dummy-openai-secret"),
-            ({"CODEX_API_KEY": "dummy-codex-secret",
-              "OPENAI_API_KEY": "dummy-openai-secret"}, "dummy-codex-secret"),
+            (
+                {"CODEX_API_KEY": "", "OPENAI_API_KEY": "dummy-openai-secret"},
+                "dummy-openai-secret",
+            ),
+            (
+                {
+                    "CODEX_API_KEY": "dummy-codex-secret",
+                    "OPENAI_API_KEY": "dummy-openai-secret",
+                },
+                "dummy-codex-secret",
+            ),
         ]
         for env, expected in cases:
             with self.subTest(env_names=list(env)):
@@ -190,7 +207,8 @@ class CodexAgentTest(unittest.TestCase):
 
     def test_missing_api_credentials_and_unknown_auth_modes_prevent_execution(self):
         cases = [
-            {}, {"CODEX_API_KEY": "", "OPENAI_API_KEY": ""},
+            {},
+            {"CODEX_API_KEY": "", "OPENAI_API_KEY": ""},
             {"CODEX_API_KEY": "dummy-key", "CVDP_CODEX_AUTH_MODE": "oauth"},
         ]
         for env in cases:
@@ -220,7 +238,9 @@ class CodexAgentTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(copied_auth.stat().st_mode), 0o600)
             self.assertFalse((codex_home / "config.toml").exists())
             self.assertFalse((codex_home / "unrelated-secret").exists())
-            self.assertEqual(config_overrides(command)["cli_auth_credentials_store"], "file")
+            self.assertEqual(
+                config_overrides(command)["cli_auth_credentials_store"], "file"
+            )
             copied_auth.write_text("refreshed by the CLI", encoding="utf-8")
 
         result, _, output = self.run_agent(
@@ -241,9 +261,12 @@ class CodexAgentTest(unittest.TestCase):
         self.host_auth.write_text('{"tokens": {}}', encoding="utf-8")
         for key_name in ("CODEX_API_KEY", "OPENAI_API_KEY"):
             with self.subTest(key_name=key_name):
-                result, run, output = self.run_agent({
-                    "CVDP_CODEX_AUTH_MODE": "host", key_name: "conflicting-secret",
-                })
+                result, run, output = self.run_agent(
+                    {
+                        "CVDP_CODEX_AUTH_MODE": "host",
+                        key_name: "conflicting-secret",
+                    }
+                )
                 self.assertEqual(result, 1)
                 run.assert_not_called()
                 self.assertNotIn("conflicting-secret", output)
@@ -262,12 +285,15 @@ class CodexAgentTest(unittest.TestCase):
             self.assertTrue(Path(child_env["XDG_CACHE_HOME"]).is_relative_to(home))
 
         for _ in range(2):
-            result, _, _ = self.run_agent({
-                "CODEX_API_KEY": "dummy-codex-key",
-                "HOME": str(self.workspace / "old-home"),
-                "CODEX_HOME": str(self.workspace / "old-codex-home"),
-                "XDG_CACHE_HOME": str(self.workspace / "old-cache"),
-            }, callback=inspect)
+            result, _, _ = self.run_agent(
+                {
+                    "CODEX_API_KEY": "dummy-codex-key",
+                    "HOME": str(self.workspace / "old-home"),
+                    "CODEX_HOME": str(self.workspace / "old-codex-home"),
+                    "XDG_CACHE_HOME": str(self.workspace / "old-cache"),
+                },
+                callback=inspect,
+            )
             self.assertEqual(result, 0)
         self.assertEqual(len(set(homes)), 2)
         self.assertTrue(all(not home.exists() for home in homes))
@@ -275,11 +301,13 @@ class CodexAgentTest(unittest.TestCase):
     def test_model_and_reasoning_overrides_are_forwarded_as_literal_values(self):
         model = "operator-selected-model"
         reasoning = 'operator-value"\\with\ncharacters'
-        result, run, _ = self.run_agent({
-            "CODEX_API_KEY": "dummy-codex-key",
-            "CVDP_CODEX_MODEL": model,
-            "CVDP_CODEX_REASONING_EFFORT": reasoning,
-        })
+        result, run, _ = self.run_agent(
+            {
+                "CODEX_API_KEY": "dummy-codex-key",
+                "CVDP_CODEX_MODEL": model,
+                "CVDP_CODEX_REASONING_EFFORT": reasoning,
+            }
+        )
 
         self.assertEqual(result, 0)
         command = run.call_args.args[0]
@@ -299,6 +327,7 @@ class CodexAgentTest(unittest.TestCase):
         homes = []
         for error in (FileNotFoundError("codex missing"), OSError("cannot execute")):
             with self.subTest(error=type(error).__name__):
+
                 def fail(command, **kwargs):
                     homes.append(Path(kwargs["env"]["HOME"]))
                     raise error

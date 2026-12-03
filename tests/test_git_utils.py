@@ -11,7 +11,6 @@ from src.git_utils import GitRepositoryManager, resolve_heavy_repo_reference
 
 
 class HeavyRepoReferenceTest(unittest.TestCase):
-
     def test_resolves_existing_directory_before_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo_dir = os.path.join(tmp, "my_repo")
@@ -43,7 +42,6 @@ class HeavyRepoReferenceTest(unittest.TestCase):
 
 
 class BundleMirrorTest(unittest.TestCase):
-
     def setUp(self):
         if not shutil.which("git"):
             self.skipTest("git is required for bundle mirror tests")
@@ -61,10 +59,15 @@ class BundleMirrorTest(unittest.TestCase):
                 ["git", "init", src_repo],
                 check=True,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
             )
-            subprocess.run(["git", "-C", src_repo, "config", "user.email", "test@example.com"], check=True)
-            subprocess.run(["git", "-C", src_repo, "config", "user.name", "Test User"], check=True)
+            subprocess.run(
+                ["git", "-C", src_repo, "config", "user.email", "test@example.com"],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", src_repo, "config", "user.name", "Test User"], check=True
+            )
             with open(os.path.join(src_repo, "file.txt"), "w", encoding="utf-8") as f:
                 f.write("hello\n")
             subprocess.run(["git", "-C", src_repo, "add", "file.txt"], check=True)
@@ -72,10 +75,15 @@ class BundleMirrorTest(unittest.TestCase):
                 ["git", "-C", src_repo, "commit", "-m", "init"],
                 check=True,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
             )
-            commit = subprocess.check_output(["git", "-C", src_repo, "rev-parse", "HEAD"], text=True).strip()
-            subprocess.run(["git", "-C", src_repo, "bundle", "create", bundle_path, "--all"], check=True)
+            commit = subprocess.check_output(
+                ["git", "-C", src_repo, "rev-parse", "HEAD"], text=True
+            ).strip()
+            subprocess.run(
+                ["git", "-C", src_repo, "bundle", "create", bundle_path, "--all"],
+                check=True,
+            )
 
             manager = GitRepositoryManager.__new__(GitRepositoryManager)
             manager.mirrors_dir = mirrors_dir
@@ -85,35 +93,40 @@ class BundleMirrorTest(unittest.TestCase):
 
             is_bare = subprocess.check_output(
                 ["git", "-C", mirror_path, "rev-parse", "--is-bare-repository"],
-                text=True
+                text=True,
             ).strip()
-            subprocess.run(["git", "-C", mirror_path, "cat-file", "-e", f"{commit}^{{commit}}"], check=True)
+            subprocess.run(
+                ["git", "-C", mirror_path, "cat-file", "-e", f"{commit}^{{commit}}"],
+                check=True,
+            )
             checkout_repo = os.path.join(tmp, "checkout")
             subprocess.run(
                 ["git", "init", checkout_repo],
                 check=True,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
             )
-            subprocess.run(["git", "-C", checkout_repo, "remote", "add", "origin", mirror_path], check=True)
+            subprocess.run(
+                ["git", "-C", checkout_repo, "remote", "add", "origin", mirror_path],
+                check=True,
+            )
             subprocess.run(
                 ["git", "-C", checkout_repo, "fetch", "--depth", "1", "origin", commit],
                 check=True,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
             )
             subprocess.run(
                 ["git", "-C", checkout_repo, "checkout", commit],
                 check=True,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
             )
 
             self.assertEqual(is_bare, "true")
 
 
 class PatchPreparationTest(unittest.TestCase):
-
     def test_skips_blank_patch_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             manager = GitRepositoryManager.__new__(GitRepositoryManager)
