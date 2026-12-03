@@ -239,7 +239,7 @@ Offline validation uses synthetic exports, local harmless verifier processes,
 mocked Harbor commands, and real CVDP report generation. Synthetic live
 Harbor 0.1.44/Docker checks exercise Verilog compilation, successful and failed
 verification, timeouts, resource settings, and reporting. A separate two-attempt
-live check with Claude Code 2.1.268 and `claude-fable-5-1` verified agent-created
+live check with Claude Code 2.1.268 and a Claude model verified agent-created
 RTL, hidden-test execution, repeated-trial reporting, and standalone reimport.
 These synthetic checks do not establish benchmark score parity or compatibility
 with every Harbor agent/model.
