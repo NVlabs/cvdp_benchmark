@@ -27,28 +27,51 @@ def diff_to_string(diff):
     return output
 
 def diff_apply(text, diff_text, reverse=False):
-    """Apply a single diff to a text. If reverse is set, apply it oppositely."""
+    """Apply a single-file diff, retaining compatibility with unmarked EOFs.
+
+    Explicit no-newline markers describe the old/new file's final LF. Legacy
+    patches without those markers retain the existing newline convention.
+    """
     diff_lines = manual_splitlines(diff_text)
     text_lines = manual_splitlines(text)
     text_patched = text_lines
 
     # Iterate through diff sections
     i = 0
+    old_remaining = new_remaining = 0
+    previous_record = None
+    old_no_newline = new_no_newline = False
+    has_eof_marker = False
 
     for line in diff_lines:
         i += 1
 
         if line.startswith('@'):
             old_info, new_info = get_info_from_diff_info_line(line)
-            i = int(new_info[0]) - 1
+            old_remaining = int(old_info[1]) if len(old_info) > 1 else 1
+            new_remaining = int(new_info[1]) if len(new_info) > 1 else 1
+            destination = old_info if reverse else new_info
+            count = old_remaining if reverse else new_remaining
+            # Empty ranges name the boundary after a line, including line 0.
+            # Nonempty ranges name their first line using one-based indexing.
+            i = int(destination[0]) - (1 if count else 0)
+            previous_record = None
 
-        elif line.startswith('---') or line.startswith('+++'):
-            pass
+        elif not (old_remaining or new_remaining) and (
+            line.startswith('---') or line.startswith('+++')
+        ):
+            previous_record = None
 
         elif line.startswith('\\'):
             i -= 1  # Meta-line (e.g. "\ No newline at end of file"); undo unconditional i += 1
+            if line == '\\ No newline at end of file' and previous_record in ('-', '+', ' '):
+                has_eof_marker = True
+                old_no_newline |= previous_record in ('-', ' ')
+                new_no_newline |= previous_record in ('+', ' ')
 
         elif line.startswith('-'):
+            old_remaining -= 1
+            previous_record = '-'
 
             if not reverse:
                 # Delete the line.
@@ -66,6 +89,8 @@ def diff_apply(text, diff_text, reverse=False):
                     print(f"Warning: Cannot insert line at index {i-1}, out of range (max: {len(text_patched)})")
 
         elif line.startswith('+'):
+            new_remaining -= 1
+            previous_record = '+'
 
             if not reverse:
                 # Add in a new line.
@@ -82,7 +107,22 @@ def diff_apply(text, diff_text, reverse=False):
                 else:
                     print(f"Warning: Cannot delete line at index {i-1}, out of range (max: {len(text_patched)-1})")
 
+        elif line.startswith(' '):
+            old_remaining -= 1
+            new_remaining -= 1
+            previous_record = ' '
+
+    has_output_lines = bool(text_patched)
     text_patched = '\n'.join(text_patched)
+    if has_eof_marker:
+        destination_no_newline = old_no_newline if reverse else new_no_newline
+        # split('\n') leaves a sentinel for a terminated (or empty) source.
+        # Adjust exactly that LF; never strip actual blank lines or CR bytes.
+        source_has_sentinel = not text or text.endswith('\n')
+        if destination_no_newline and source_has_sentinel and text_patched.endswith('\n'):
+            text_patched = text_patched[:-1]
+        elif not destination_no_newline and not source_has_sentinel and has_output_lines:
+            text_patched += '\n'
     return text_patched
 
 def diff_apply_bulk(text, diff_list, reverse=False):

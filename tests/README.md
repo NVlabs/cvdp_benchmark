@@ -34,6 +34,10 @@ Replay tests exercise file replacement, selected/batch CLI and wrapper paths,
 malformed records, stale output rejection, and propagation of sample failures.
 Preparation tests check required file contents, declared absent outputs,
 write failures, and errors crossing worker-thread boundaries before grading.
+Patch-parser tests cover empty ranges, clearing files, reverse application,
+header-like hunk contents, explicit EOF markers, and legacy newline behavior.
+They compare synthetic boundary cases with Git and exercise native and converted
+golden preparation without reading benchmark references.
 Harbor tests cover conversion, verifier command execution, failed/repeated
 trial imports, selection, and composite reporting. Harbor CLI calls are mocked;
 the generated verifier runs only harmless synthetic commands in temporary files.

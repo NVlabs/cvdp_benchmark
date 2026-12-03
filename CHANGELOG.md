@@ -26,6 +26,11 @@ runner updates are listed separately.
 - Omit absent generated Python bytecode caches when the corresponding Python
   source is present in the harness. Missing required source files still fail
   preparation; cache placeholders no longer abort heavy dataset batches.
+- Correct unified-diff application for empty ranges, including clearing every
+  line in a file and applying patches in reverse. Preserve hunk contents that
+  resemble file headers and honor explicit end-of-file newline markers.
+  Legacy patches without those markers retain their newline convention.
+  Regenerate converted datasets and prepared candidates to pick up these fixes.
 - Correct “helpful assistance” to “helpful assistant” in both system-prompt
   definitions. Use fresh response caches when comparing this runner revision.
 - Add pinned Ruff correctness checks and CI for the synthetic offline suite on
