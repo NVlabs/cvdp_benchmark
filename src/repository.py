@@ -16,10 +16,8 @@ from src.config_manager import config
 from src.docker_resources import compose_file_args
 from src.constants import (
     SCORING_CONFIG,
-    LLM_SUBJECTIVE_CATEGORIES,
     BLEU_SCORING_CATEGORIES,
 )
-import re
 from pathlib import Path
 import uuid
 from src.preparation import PreparationError, normalize_harness_files, validate_files
@@ -345,7 +343,7 @@ class Repository:
         volumes.extend([f'-v "{cwd}/src/llm_lib:/pysubj"'])
 
         cmd = " ".join(volumes)
-        cmd += f" --rm -w /code/rundir"
+        cmd += " --rm -w /code/rundir"
 
         # Adding OpenAI Key to the command line
         if key:
@@ -486,28 +484,28 @@ class Repository:
         with open(script_path, "w") as script_file:
             script_file.write("#!/bin/bash\n\n")
             script_file.write(
-                f"# Auto-generated script to run harness Docker container\n"
+                "# Auto-generated script to run harness Docker container\n"
             )
             script_file.write(
                 f"# Usage: {os.path.basename(script_path)} [-d] (where -d enables debug mode with bash entrypoint)\n"
             )
-            script_file.write(f"set -e\n\n")
+            script_file.write("set -e\n\n")
 
             # Parse command line arguments for debug mode
-            script_file.write(f"# Parse command line arguments\n")
-            script_file.write(f"DEBUG_MODE=false\n")
-            script_file.write(f"while getopts 'd' flag; do\n")
-            script_file.write(f'  case "${{flag}}" in\n')
-            script_file.write(f"    d) DEBUG_MODE=true ;;\n")
-            script_file.write(f"  esac\n")
-            script_file.write(f"done\n\n")
+            script_file.write("# Parse command line arguments\n")
+            script_file.write("DEBUG_MODE=false\n")
+            script_file.write("while getopts 'd' flag; do\n")
+            script_file.write('  case "${flag}" in\n')
+            script_file.write("    d) DEBUG_MODE=true ;;\n")
+            script_file.write("  esac\n")
+            script_file.write("done\n\n")
 
             # Add network handling if we have a network name
             if self.network_name:
                 script_file.write(f"# Use shared bridge network: {self.network_name}\n")
-                script_file.write(f"NETWORK_CREATED=0\n\n")
+                script_file.write("NETWORK_CREATED=0\n\n")
 
-                script_file.write(f"# Check if network exists, create if needed\n")
+                script_file.write("# Check if network exists, create if needed\n")
                 script_file.write(
                     f"if ! docker network inspect {self.network_name} &>/dev/null; then\n"
                 )
@@ -517,12 +515,12 @@ class Repository:
                 script_file.write(
                     f"  docker network create --driver bridge {self.network_name}\n"
                 )
-                script_file.write(f"  NETWORK_CREATED=1\n")
-                script_file.write(f"fi\n\n")
+                script_file.write("  NETWORK_CREATED=1\n")
+                script_file.write("fi\n\n")
 
-            script_file.write(f"# Function to clean up resources\n")
-            script_file.write(f"cleanup() {{\n")
-            script_file.write(f'  echo "Cleaning up Docker resources..."\n')
+            script_file.write("# Function to clean up resources\n")
+            script_file.write("cleanup() {\n")
+            script_file.write('  echo "Cleaning up Docker resources..."\n')
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} kill {service} 2>/dev/null || true\n"
             )
@@ -534,47 +532,47 @@ class Repository:
 
             # Only clean up network if we created it
             if self.network_name:
-                script_file.write(f"  if [ $NETWORK_CREATED -eq 1 ]; then\n")
+                script_file.write("  if [ $NETWORK_CREATED -eq 1 ]; then\n")
                 script_file.write(
                     f'    echo "Removing Docker network {self.network_name}..."\n'
                 )
                 script_file.write(
                     f"    docker network rm {self.network_name} 2>/dev/null || true\n"
                 )
-                script_file.write(f"  fi\n")
+                script_file.write("  fi\n")
             else:
                 # Use more robust filtering approach for default networks
                 script_file.write(
                     f"  docker network ls --filter name={project_prefix} -q | xargs -r docker network rm 2>/dev/null || true\n"
                 )
 
-            script_file.write(f"}}\n\n")
-            script_file.write(f"# Set up cleanup trap\n")
-            script_file.write(f"trap cleanup EXIT\n\n")
+            script_file.write("}\n\n")
+            script_file.write("# Set up cleanup trap\n")
+            script_file.write("trap cleanup EXIT\n\n")
 
             # Run the harness container with or without debug entrypoint
-            script_file.write(f"# Run the harness container\n")
+            script_file.write("# Run the harness container\n")
             script_file.write(
                 f'echo "Running harness with project name: {project_name}"\n'
             )
-            script_file.write(f"# Get current user and group IDs\n")
-            script_file.write(f"USER_ID=$(id -u)\n")
-            script_file.write(f"GROUP_ID=$(id -g)\n\n")
-            script_file.write(f'if [ "$DEBUG_MODE" = true ]; then\n')
+            script_file.write("# Get current user and group IDs\n")
+            script_file.write("USER_ID=$(id -u)\n")
+            script_file.write("GROUP_ID=$(id -g)\n\n")
+            script_file.write('if [ "$DEBUG_MODE" = true ]; then\n')
             script_file.write(
-                f'  echo "DEBUG MODE: Starting container with bash entrypoint"\n'
+                '  echo "DEBUG MODE: Starting container with bash entrypoint"\n'
             )
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID {harness_env} --entrypoint bash {cmd} {service}\n"
             )
-            script_file.write(f"else\n")
+            script_file.write("else\n")
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID {harness_env} {cmd} {service}\n"
             )
-            script_file.write(f"fi\n")
-            script_file.write(f"exit_code=$?\n\n")
-            script_file.write(f"# Exit with the same code as the docker command\n")
-            script_file.write(f"exit $exit_code\n")
+            script_file.write("fi\n")
+            script_file.write("exit_code=$?\n\n")
+            script_file.write("# Exit with the same code as the docker command\n")
+            script_file.write("exit $exit_code\n")
 
         # Make the script executable
         os.chmod(script_path, 0o755)
@@ -852,7 +850,7 @@ class Repository:
         # Make destroy script executable
         os.chmod(destroy_script_path, 0o755)
 
-        print(f"[INFO] Created workspace volume scripts:")
+        print("[INFO] Created workspace volume scripts:")
         print(f"[INFO]   Create: {create_script_path}")
         print(f"[INFO]   Destroy: {destroy_script_path}")
 
@@ -912,9 +910,7 @@ class Repository:
         # Write the script with better error handling
         with open(script_path, "w") as script_file:
             script_file.write("#!/bin/bash\n\n")
-            script_file.write(
-                f"# Auto-generated script to run agent Docker container\n"
-            )
+            script_file.write("# Auto-generated script to run agent Docker container\n")
             script_file.write(
                 f"# Usage: {os.path.basename(script_path)} [-d] (where -d enables debug mode with bash entrypoint)\n"
             )
@@ -923,23 +919,23 @@ class Repository:
             if agent_image:
                 script_file.write(f"# Using agent image: {agent_image}\n")
 
-            script_file.write(f"set -e\n\n")
+            script_file.write("set -e\n\n")
 
             # Parse command line arguments for debug mode
-            script_file.write(f"# Parse command line arguments\n")
-            script_file.write(f"DEBUG_MODE=false\n")
-            script_file.write(f"while getopts 'd' flag; do\n")
-            script_file.write(f'  case "${{flag}}" in\n')
-            script_file.write(f"    d) DEBUG_MODE=true ;;\n")
-            script_file.write(f"  esac\n")
-            script_file.write(f"done\n\n")
+            script_file.write("# Parse command line arguments\n")
+            script_file.write("DEBUG_MODE=false\n")
+            script_file.write("while getopts 'd' flag; do\n")
+            script_file.write('  case "${flag}" in\n')
+            script_file.write("    d) DEBUG_MODE=true ;;\n")
+            script_file.write("  esac\n")
+            script_file.write("done\n\n")
 
             # Add network handling if we have a network name
             if self.network_name:
                 script_file.write(f"# Use shared bridge network: {self.network_name}\n")
-                script_file.write(f"NETWORK_CREATED=0\n\n")
+                script_file.write("NETWORK_CREATED=0\n\n")
 
-                script_file.write(f"# Check if network exists, create if needed\n")
+                script_file.write("# Check if network exists, create if needed\n")
                 script_file.write(
                     f"if ! docker network inspect {self.network_name} &>/dev/null; then\n"
                 )
@@ -949,12 +945,12 @@ class Repository:
                 script_file.write(
                     f"  docker network create --driver bridge {self.network_name}\n"
                 )
-                script_file.write(f"  NETWORK_CREATED=1\n")
-                script_file.write(f"fi\n\n")
+                script_file.write("  NETWORK_CREATED=1\n")
+                script_file.write("fi\n\n")
 
-            script_file.write(f"# Function to clean up resources\n")
-            script_file.write(f"cleanup() {{\n")
-            script_file.write(f'  echo "Cleaning up Docker resources..."\n')
+            script_file.write("# Function to clean up resources\n")
+            script_file.write("cleanup() {\n")
+            script_file.write('  echo "Cleaning up Docker resources..."\n')
 
             # Cleanup image
             script_file.write(
@@ -963,47 +959,47 @@ class Repository:
 
             # Only clean up network if we created it
             if self.network_name:
-                script_file.write(f"  if [ $NETWORK_CREATED -eq 1 ]; then\n")
+                script_file.write("  if [ $NETWORK_CREATED -eq 1 ]; then\n")
                 script_file.write(
                     f'    echo "Removing Docker network {self.network_name}..."\n'
                 )
                 script_file.write(
                     f"    docker network rm {self.network_name} 2>/dev/null || true\n"
                 )
-                script_file.write(f"  fi\n")
+                script_file.write("  fi\n")
             else:
                 # Use more robust filtering approach
                 script_file.write(
                     f"  docker network ls --filter name={project_prefix} -q | xargs -r docker network rm 2>/dev/null || true\n"
                 )
 
-            script_file.write(f"}}\n\n")
-            script_file.write(f"# Set up cleanup trap\n")
-            script_file.write(f"trap cleanup EXIT\n\n")
+            script_file.write("}\n\n")
+            script_file.write("# Set up cleanup trap\n")
+            script_file.write("trap cleanup EXIT\n\n")
 
             # Run the agent container with or without debug entrypoint
-            script_file.write(f"# Run the agent container\n")
+            script_file.write("# Run the agent container\n")
             script_file.write(
                 f'echo "Running agent with project name: {project_name}"\n'
             )
-            script_file.write(f"# Get current user and group IDs\n")
-            script_file.write(f"USER_ID=$(id -u)\n")
-            script_file.write(f"GROUP_ID=$(id -g)\n\n")
-            script_file.write(f'if [ "$DEBUG_MODE" = true ]; then\n')
+            script_file.write("# Get current user and group IDs\n")
+            script_file.write("USER_ID=$(id -u)\n")
+            script_file.write("GROUP_ID=$(id -g)\n\n")
+            script_file.write('if [ "$DEBUG_MODE" = true ]; then\n')
             script_file.write(
-                f'  echo "DEBUG MODE: Starting container with bash entrypoint"\n'
+                '  echo "DEBUG MODE: Starting container with bash entrypoint"\n'
             )
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID --entrypoint bash agent\n"
             )
-            script_file.write(f"else\n")
+            script_file.write("else\n")
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n"
             )
-            script_file.write(f"fi\n")
-            script_file.write(f"exit_code=$?\n\n")
-            script_file.write(f"# Exit with the same code as the docker command\n")
-            script_file.write(f"exit $exit_code\n")
+            script_file.write("fi\n")
+            script_file.write("exit_code=$?\n\n")
+            script_file.write("# Exit with the same code as the docker command\n")
+            script_file.write("exit $exit_code\n")
 
         # Make the script executable
         os.chmod(script_path, 0o755)
@@ -1272,7 +1268,7 @@ class Repository:
             # Configuration errors need their actionable setting/service message.
             # The pipeline's caller records the exception with the datapoint.
             raise
-        except:
+        except BaseException:
             result = (
                 [
                     {
@@ -1422,7 +1418,7 @@ class AgenticRepository(Repository):
             raise ValueError("Unable to identify volume name for datapoint execution.")
 
         cmd = " ".join(volumes)
-        cmd += f" --rm -w /rundir"
+        cmd += " --rm -w /rundir"
 
         # Adding OpenAI Key to the command line
         if key:

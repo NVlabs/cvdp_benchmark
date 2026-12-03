@@ -16,7 +16,6 @@ from src.llm_lib.model_factory import ModelFactory
 from src.llm_lib.openai_llm import OpenAI_Instance
 from src.config_manager import config
 import json
-import os
 import logging
 
 logging.basicConfig(level=logging.INFO)

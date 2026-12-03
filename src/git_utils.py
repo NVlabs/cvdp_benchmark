@@ -16,13 +16,14 @@ import subprocess
 import hashlib
 import time
 import threading
-import tempfile
 import shutil
 import shlex
 import uuid
 from collections import defaultdict
-from typing import Dict, Optional, Tuple
-from .config_manager import config
+from typing import Dict, Optional
+
+# Preserve .env loading for standalone callers.
+from .config_manager import config as config
 
 # Global locks for thread-safe repository operations
 _repo_locks: Dict[str, threading.Lock] = defaultdict(threading.Lock)
@@ -567,7 +568,7 @@ class GitRepositoryManager:
                 "/workspace",
             ]
 
-            result = subprocess.run(
+            _unused_result = subprocess.run(
                 chown_cmd, check=True, capture_output=True, text=True
             )
 

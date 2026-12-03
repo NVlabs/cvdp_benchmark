@@ -10,8 +10,6 @@ import sys
 from src.constants import (
     BLEU_SCORING_CATEGORIES,
     is_score_based_category,
-    get_scoring_mode,
-    SCORING_MODE_SCORE,
 )
 from src.runner_provenance import get_runner_provenance
 
@@ -56,7 +54,7 @@ def auto_generate_text_report(json_path: str) -> None:
         cmd = [sys.executable, reporter_script, json_path, "-o", txt_path]
         print(f"Generating text report: {txt_path}")
 
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        _unused_result = subprocess.run(cmd, capture_output=True, text=True, check=True)
 
         print(f"Text report generated: {txt_path}")
 
@@ -98,7 +96,7 @@ class Report:
         self.force_copilot = force_copilot
         self.copilot_refine = copilot_refine
 
-        if raw_logs != None:
+        if raw_logs is not None:
             self.format_report()
 
     def read_report(self, filename):

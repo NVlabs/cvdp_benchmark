@@ -11,11 +11,8 @@ It can be created from a ModelFactory instance using:
 factory.create_model("sbj_score")
 """
 
-import os
 import logging
-import json
-import re
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any
 import openai
 from src.config_manager import config
 

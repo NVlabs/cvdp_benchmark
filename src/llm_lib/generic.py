@@ -88,7 +88,7 @@ class testRunner:
         cat = os.getenv("CATEGORY")
 
         # If execution without datapoint
-        if cat == None:
+        if cat is None:
             types = uut.split("/")[-2]
             logging.info(
                 f"Couldn't detect category from environment. Setting type as: {types} : {uut}"
@@ -236,7 +236,7 @@ def test_runner(id, criteria):
     score = test.evals[criteria]["scoring"]
 
     r = test.evaluate(id=id, criteria=criteria, scale=scale, scoring=score)
-    assert r == True
+    assert r == True  # noqa: E712 - preserve legacy equality semantics
 
 
 # ----------------------------------------
@@ -255,4 +255,4 @@ if __name__ == "__main__":
         score = test.evals[criteria]["scoring"]
 
         r = test.evaluate(id=id, criteria=criteria, scale=scale, scoring=score)
-        assert r == True
+        assert r == True  # noqa: E712 - preserve legacy equality semantics

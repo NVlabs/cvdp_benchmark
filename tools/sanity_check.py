@@ -266,7 +266,7 @@ def main() -> int:
 
         for mode_label, no_patch in modes:
             work_dir = work_dir_name(variant, mode_label)
-            composite_path = os.path.join(work_dir, "composite_report.json")
+            _unused_composite_path = os.path.join(work_dir, "composite_report.json")
 
             # Skip if requested and work dir exists
             if args.skip_existing and os.path.exists(work_dir):
@@ -372,7 +372,7 @@ def main() -> int:
                 print(f"  {error}")
             else:
                 print(f"  Expected 100% pass rate, got {pct:.1f}% ({passed}/{total})")
-                print(f"  Failing tests:")
+                print("  Failing tests:")
                 for t in bad_tests:
                     tid = t.get("test_id", "?")
                     cat = t.get("category", "?")
@@ -382,7 +382,7 @@ def main() -> int:
                     if log:
                         print(f"        Log: {log}")
                 print()
-                print(f"  Re-run commands (for debugging):")
+                print("  Re-run commands (for debugging):")
                 for t in bad_tests:
                     tid = t.get("test_id", "?")
                     cmd = build_rerun_cmd(
@@ -396,7 +396,7 @@ def main() -> int:
                 print(f"  {error}")
             else:
                 print(f"  Expected 0% pass rate, got {pct:.1f}% ({passed}/{total})")
-                print(f"  Tests that passed (should have failed):")
+                print("  Tests that passed (should have failed):")
                 for t in bad_tests:
                     tid = t.get("test_id", "?")
                     cat = t.get("category", "?")
@@ -406,7 +406,7 @@ def main() -> int:
                     if log:
                         print(f"        Log: {log}")
                 print()
-                print(f"  Re-run commands:")
+                print("  Re-run commands:")
                 for t in bad_tests:
                     tid = t.get("test_id", "?")
                     cmd = build_rerun_cmd(

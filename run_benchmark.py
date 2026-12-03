@@ -66,7 +66,7 @@ class CopilotBenchmark(wrapper.CopilotWrapper):
             return replay_answers(self, runs_file)
         reject_replay_cache(self.repo.prefix)
         raw_result_path = os.path.join(self.repo.prefix, "raw_result.json")
-        report_path = os.path.join(self.repo.prefix, "report.json")
+        _unused_report_path = os.path.join(self.repo.prefix, "report.json")
 
         # If raw_result.json exists, load it instead of rerunning tests
         if os.path.exists(raw_result_path):
@@ -127,7 +127,7 @@ class CopilotBenchmark(wrapper.CopilotWrapper):
             return replay_answers(self, runs_file, issue)
         reject_replay_cache(self.repo.prefix)
         raw_result_path = os.path.join(self.repo.prefix, "raw_result.json")
-        report_path = os.path.join(self.repo.prefix, "report.json")
+        _unused_report_path = os.path.join(self.repo.prefix, "report.json")
 
         # Create directories if they don't exist
         os.makedirs(self.repo.prefix, exist_ok=True)
@@ -245,7 +245,7 @@ class AgenticBenchmark(wrapper.AgenticWrapper):
             return replay_answers(self, runs_file, issue)
         reject_replay_cache(self.repo.prefix)
         raw_result_path = os.path.join(self.repo.prefix, "raw_result.json")
-        report_path = os.path.join(self.repo.prefix, "report.json")
+        _unused_report_path = os.path.join(self.repo.prefix, "report.json")
 
         # Create directories if they don't exist
         os.makedirs(self.repo.prefix, exist_ok=True)

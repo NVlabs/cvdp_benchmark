@@ -61,5 +61,5 @@ class OpenAI_Mutant(OpenAI_Instance):
 
             return super().prompt(prompt)
 
-        except:
+        except BaseException:
             raise ValueError

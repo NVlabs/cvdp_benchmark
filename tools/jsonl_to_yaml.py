@@ -7,7 +7,7 @@ import json
 import os
 import argparse
 import sys
-from typing import Dict, Any, List, Union
+from typing import Any, List
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import LiteralScalarString
 
@@ -234,7 +234,7 @@ class JSONLToYAMLConverter:
             print("No datapoints loaded. Run load_jsonl() first.")
             return False
 
-        print(f"Testing roundtrip conversion...")
+        print("Testing roundtrip conversion...")
 
         if self.separate_files:
             return self._test_roundtrip_separate_files()
@@ -411,7 +411,7 @@ class JSONLToYAMLConverter:
             return False, mismatches
 
         # Use normalized types for isinstance checks
-        if type1_norm == dict:
+        if type1_norm is dict:
             keys1 = set(obj1.keys())
             keys2 = set(obj2.keys())
 
@@ -440,7 +440,7 @@ class JSONLToYAMLConverter:
 
             return all_equal, mismatches
 
-        elif type1_norm == list:
+        elif type1_norm is list:
             if len(obj1) != len(obj2):
                 mismatches.append(
                     f"List length mismatch at {path or 'root'}: {len(obj1)} vs {len(obj2)}"
@@ -739,7 +739,7 @@ def main():
         sys.exit(1)
 
     if jsonl_files and yaml_files:
-        print(f"❌ Error: Cannot mix file types. Found both JSONL and YAML files:")
+        print("❌ Error: Cannot mix file types. Found both JSONL and YAML files:")
         print(f"  JSONL files: {jsonl_files}")
         print(f"  YAML files: {yaml_files}")
         sys.exit(1)
@@ -820,7 +820,7 @@ def _convert_jsonl_to_yaml(jsonl_files: List[str], args) -> int:
             print(f"  ✗ Unexpected error processing {jsonl_file}: {e}")
             failed_conversions += 1
 
-    print(f"\n=== Summary ===")
+    print("\n=== Summary ===")
     print(f"Total files processed: {total_files}")
     print(f"Successful conversions: {successful_conversions}")
     print(f"Failed conversions: {failed_conversions}")

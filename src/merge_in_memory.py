@@ -8,7 +8,7 @@ def diff_make(text1, text2):
     """Returns the unified diff for two strings."""
     text1_lines = manual_splitlines(text1)
     text2_lines = manual_splitlines(text2)
-    differ = difflib.Differ()
+    _unused_differ = difflib.Differ()
     diff = difflib.unified_diff(text1_lines, text2_lines, lineterm="")
 
     return diff_to_string(diff)
@@ -167,7 +167,7 @@ def get_info_from_diff_info_line(line):
     line = line.split(" @")
 
     # Detect ndiff
-    ndiff = len(line)
+    _unused_ndiff = len(line)
     line = line[0]
 
     # print line

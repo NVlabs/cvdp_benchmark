@@ -10,7 +10,7 @@ Print a nicely formatted test case from a CVDP benchmark dataset.
 import json
 import argparse
 import sys
-from colorama import Fore, Back, Style, init
+from colorama import Fore, Style, init
 
 # Initialize colorama for cross-platform colored output
 init(autoreset=True)
@@ -81,7 +81,7 @@ def print_copilot_testcase(datapoint, max_lines=50, show_files=True):
         + f"  CVDP Test Case: {datapoint['id']}"
         + Style.RESET_ALL
     )
-    print(Fore.CYAN + f"  Format: Copilot (Non-Agentic)" + Style.RESET_ALL)
+    print(Fore.CYAN + "  Format: Copilot (Non-Agentic)" + Style.RESET_ALL)
     print_separator("=", 80, Fore.CYAN)
 
     # Metadata
@@ -165,7 +165,7 @@ def print_agentic_testcase(datapoint, max_lines=50, show_files=True):
         + f"  CVDP Test Case: {datapoint['id']}"
         + Style.RESET_ALL
     )
-    print(Fore.GREEN + f"  Format: Agentic (Docker-based)" + Style.RESET_ALL)
+    print(Fore.GREEN + "  Format: Agentic (Docker-based)" + Style.RESET_ALL)
     print_separator("=", 80, Fore.GREEN)
 
     # Metadata

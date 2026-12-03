@@ -14,7 +14,7 @@ import logging
 import re
 import json
 import sys
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any
 from src.config_manager import config
 
 # Uncomment and install anthropic package
@@ -36,7 +36,7 @@ except ImportError:
                 context = base_context if base_context is not None else ""
                 if schema is not None:
                     if isinstance(schema, list):
-                        context += f"\nProvide the response in one of the following JSON schemas: \n"
+                        context += "\nProvide the response in one of the following JSON schemas: \n"
                         schemas = []
                         for sch in schema:
                             schemas.append(f"{sch}")
@@ -67,7 +67,7 @@ except ImportError:
                         json.loads(content)
                     except json.JSONDecodeError:
                         pass
-                except:
+                except BaseException:
                     pass
                 return content
 
@@ -109,7 +109,7 @@ class Claude_Instance:
         if key is not None:
             actual_key = key
         else:
-            actual_key = api_key
+            actual_key = api_key  # noqa: F841 - used by the commented API-client example
 
         # Initialize Anthropic client
         # Uncomment when implementing with actual Anthropic API

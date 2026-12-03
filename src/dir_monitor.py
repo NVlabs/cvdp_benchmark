@@ -150,8 +150,8 @@ def create_quota_file(directory, compressed_files, threshold_mb, final_size_mb):
 
     try:
         with open(quota_file_path, "w") as f:
-            f.write(f"DIRECTORY SIZE QUOTA EXCEEDED\n")
-            f.write(f"==============================\n\n")
+            f.write("DIRECTORY SIZE QUOTA EXCEEDED\n")
+            f.write("==============================\n\n")
             f.write(f"Threshold: {threshold_mb} MB\n")
             f.write(f"Final directory size: {final_size_mb:.2f} MB\n\n")
             f.write(
@@ -261,7 +261,7 @@ class DirectorySizeMonitor:
         """
         # Wait 10 seconds for Docker to properly clean up
         if self.debug:
-            print(f"Waiting 10 seconds for Docker container to terminate...")
+            print("Waiting 10 seconds for Docker container to terminate...")
         time.sleep(10)
 
         if self.debug:
@@ -303,7 +303,7 @@ class DirectorySizeMonitor:
     ):
         """Monitor directory size and take actions when threshold exceeded."""
         threshold_bytes = threshold_mb * 1024 * 1024  # Convert MB to bytes
-        target_dirs = ["src", "docs", "rtl", "verif", "rundir"]
+        _unused_target_dirs = ["src", "docs", "rtl", "verif", "rundir"]
 
         while True:
             try:
@@ -338,7 +338,7 @@ class DirectorySizeMonitor:
                     try:
                         subprocess.run(kill_cmd, shell=True, timeout=30)
                     except subprocess.TimeoutExpired:
-                        print(f"Kill command timed out after 30 seconds")
+                        print("Kill command timed out after 30 seconds")
 
                     # Kill process tree
                     self._kill_process_tree(process_id)
@@ -347,7 +347,7 @@ class DirectorySizeMonitor:
                     if compress_on_threshold:
                         if self.debug:
                             print(
-                                f"Docker process terminated due to exceeding size threshold."
+                                "Docker process terminated due to exceeding size threshold."
                             )
                         self._compress_directory_files(
                             directory, min_file_size_mb, threshold_mb

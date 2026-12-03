@@ -90,7 +90,7 @@ class testRunner:
     def golden_sim(self, files):
         cmd_args = " ".join(files)
         cmd_args = f"{self.uut} {cmd_args} {self.args} -o {self.golden}/a.out"
-        error = execute_sim(folder=self.golden, cmd_args=cmd_args)
+        _unused_error = execute_sim(folder=self.golden, cmd_args=cmd_args)
 
     # ----------------------------------------
     # - Simulate Bug Answer
@@ -140,7 +140,7 @@ class testRunner:
     # ----------------------------------------
 
     def test_bug(resolution):
-        assert resolution == True
+        assert resolution == True  # noqa: E712 - preserve legacy equality semantics
 
 
 # ----------------------------------------
@@ -174,7 +174,7 @@ if __name__ == "__main__":
     for bug in test.bugs:
         sim_res = test.bug_sim(bug["file"], bug["id"])
         fail += sim_res
-        assert sim_res == True
+        assert sim_res == True  # noqa: E712 - preserve legacy equality semantics
 
     # ----------------------------------------
     # - Print Resolution

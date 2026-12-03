@@ -9,12 +9,10 @@ compatible with the benchmark system's subjective scoring feature.
 It can be created using factory.create_model("sbj_score").
 """
 
-import os
 import sys
 import logging
 import json
-import re
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any
 import openai
 from src.config_manager import config
 
@@ -151,7 +149,7 @@ An example response is:
 """
 
         if self.debug:
-            logging.debug(f"Subjective scoring request")
+            logging.debug("Subjective scoring request")
             logging.debug(f"Request parameters: model={self.model}")
 
         try:

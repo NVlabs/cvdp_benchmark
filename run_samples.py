@@ -19,13 +19,11 @@ import argparse
 import os
 import subprocess
 import json
-import shutil
 import sys
 from src import network_util
 import atexit
-from typing import List, Dict, Any, Optional
+from typing import List
 import datetime
-from collections import defaultdict
 from src.config_manager import config
 from src.argparse_common import (
     add_common_arguments,
@@ -282,7 +280,7 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
                 print(
                     f"Warning: Sample directory {sample_prefix} exists but no raw_result.json found."
                 )
-                print(f"Will run full sample again.")
+                print("Will run full sample again.")
             else:
                 existing_samples.append(i)
 
@@ -298,7 +296,9 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
 
     # Setup shared Docker network for all samples if not just regenerating reports
     shared_network_name = None
-    license_network_auto_created = False  # Track if we auto-create the license network
+    _unused_license_network_auto_created = (
+        False  # Track if we auto-create the license network
+    )
     if not regenerate_only:
         # Clean up filename to ensure consistent network naming
         filename = args.filename.replace('"', "").replace("'", "")
@@ -315,7 +315,7 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
             # License network creation and cleanup is handled during EDA validation
             # Just update our local flag if it was auto-created
             if eda_validation.get("auto_created", False):
-                license_network_auto_created = True
+                _unused_license_network_auto_created = True
 
         # Create the default network and register cleanup
         if network_util.create_docker_network(shared_network_name):
@@ -329,7 +329,7 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
             setattr(atexit, "_network_cleanup_registered", True)
         else:
             print(
-                f"Failed to create shared Docker network, each sample will create its own network"
+                "Failed to create shared Docker network, each sample will create its own network"
             )
             shared_network_name = None
 
@@ -349,8 +349,8 @@ def run_samples(args: argparse.Namespace, n_samples: int, k_threshold: int) -> N
 
         # Track if we've already added the regenerate flag
         regenerate_flag_added = False
-        external_network_flag_added = False
-        network_name_added = False
+        _unused_external_network_flag_added = False
+        _unused_network_name_added = False
 
         # Add all arguments from the original command
         for arg_name, arg_value in vars(args).items():

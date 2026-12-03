@@ -10,7 +10,7 @@ with support for type validation and secure API key handling.
 
 import os
 import logging
-from typing import Any, Dict, Optional, Union, Type, List
+from typing import Any, Dict, Optional, Type, List
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -282,16 +282,16 @@ class ConfigManager:
 
         # Type casting with error handling
         try:
-            if config["type_cast"] == bool:
+            if config["type_cast"] is bool:
                 # Handle boolean conversion
                 self.config[key] = raw_value.lower() in ("true", "1", "yes", "on")
-            elif config["type_cast"] == int:
+            elif config["type_cast"] is int:
                 self.config[key] = int(raw_value)
-            elif config["type_cast"] == float:
+            elif config["type_cast"] is float:
                 self.config[key] = float(raw_value)
             else:
                 self.config[key] = config["type_cast"](raw_value)
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError):
             logger.warning(
                 f"Invalid value for {key}: '{raw_value}'. Using default: {config['default']}"
             )

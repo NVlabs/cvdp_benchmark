@@ -58,7 +58,7 @@ class Evaluator:
             evaluator = "openai"
             logging.info(f"Using evaluator: {evaluator}")
 
-        except:
+        except BaseException:
             self.openai = None
             pass
 
@@ -109,7 +109,7 @@ class Evaluator:
         )
 
     def specific_evaluate(self, id: int = 0, criteria: str = "", scale=[], scoring=[]):
-        text = f"Evaluate the quality of the response by evaluating the following criteria:\n"
+        text = "Evaluate the quality of the response by evaluating the following criteria:\n"
 
         for i, value in enumerate(scale):
             text += f"\t- {value} The scoring for this criteria should be done accordingly to the scale:\n"
@@ -198,7 +198,7 @@ def test_runner(id, criteria):
     score = test.evals[criteria]["scoring"]
 
     r = test.specific_evaluate(id=id, criteria=criteria, scale=scale, scoring=score)
-    assert r == True
+    assert r == True  # noqa: E712 - preserve legacy equality semantics
 
 
 # ----------------------------------------
@@ -221,4 +221,4 @@ if __name__ == "__main__":
         score = test.evals[criteria]["scoring"]
 
         r = test.specific_evaluate(id=id, criteria=criteria, scale=scale, scoring=score)
-        assert r == True
+        assert r == True  # noqa: E712 - preserve legacy equality semantics

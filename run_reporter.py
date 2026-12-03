@@ -19,15 +19,11 @@ import json
 import math
 import os
 import statistics
-from typing import Dict, List, Any, Optional, Union
-from dataclasses import dataclass, field
+from typing import Dict, List, Any, Optional
 from collections import defaultdict
 from tabulate import tabulate
 from src.constants import (
-    BLEU_SCORING_CATEGORIES,
     is_score_based_category,
-    get_scoring_mode,
-    SCORING_MODE_SCORE,
 )
 
 PASS_AT_K_ESTIMATOR = "unbiased_without_replacement"
@@ -489,8 +485,8 @@ class ResultParser:
                                     if level in cat_data:
                                         level_logs = cat_data[level].get("logs", [])
                                         if any(
-                                            l.get("id") == problem_id
-                                            for l in level_logs
+                                            entry.get("id") == problem_id
+                                            for entry in level_logs
                                         ):
                                             difficulty = level
                                             break
@@ -629,7 +625,7 @@ class ResultParser:
                     passed_problems_count = cat_data[difficulty].get(
                         "Passed Problems", 0
                     )
-                    failed_problems_count = cat_data[difficulty].get(
+                    _unused_failed_problems_count = cat_data[difficulty].get(
                         "Failed Problems", 0
                     )
                     total_problems_count = cat_data[difficulty].get("Total Problems", 0)
@@ -1019,7 +1015,7 @@ class ResultParser:
 
         # Print composite report information if applicable
         if self.is_composite:
-            print(f"\n=== Composite Report ===")
+            print("\n=== Composite Report ===")
             print(f"Number of samples: {self.n_samples}")
             print(
                 f"Pass@{self.k_threshold}, n={self.n_samples}: binary problems use the unbiased estimator 1 - C(n-c, k)/C(n, k) "
@@ -2204,7 +2200,7 @@ class ResultParser:
                     if error_msg:
                         error_row = [
                             "",  # Empty first column
-                            f"      Error: ",
+                            "      Error: ",
                             "",  # Empty category column
                             "",  # Empty test count column
                             error_msg,

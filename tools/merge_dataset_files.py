@@ -144,7 +144,7 @@ def main():
             for entry in entries_by_id.values():
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-        print(f"\nSummary:")
+        print("\nSummary:")
         print(f"  Total entries processed: {total_entries_processed}")
         print(f"  Unique entries merged: {len(entries_by_id)}")
         print(f"  Output file: {output_file}")
@@ -154,7 +154,7 @@ def main():
             merged_ids = set(entries_by_id.keys())
             missing_ids = base_ids - merged_ids
 
-            print(f"\nBase file comparison:")
+            print("\nBase file comparison:")
             print(f"  Base file has {len(base_ids)} unique IDs")
             print(f"  Merged result has {len(merged_ids)} unique IDs")
             print(f"  Missing from merged result: {len(missing_ids)} IDs")
@@ -173,7 +173,7 @@ def main():
                         f.write(f"{missing_id}\n")
                 print(f"  Missing IDs written to: {missing_file}")
             else:
-                print(f"  Coverage: 100.0% (all base IDs found in merged result)")
+                print("  Coverage: 100.0% (all base IDs found in merged result)")
 
     except Exception as e:
         print(f"Error writing to {output_file}: {e}", file=sys.stderr)

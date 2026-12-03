@@ -9,7 +9,7 @@ import argparse
 import numpy as np
 from collections import defaultdict
 from tabulate import tabulate
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 import yaml
 import sys
 from collections import OrderedDict
@@ -688,7 +688,7 @@ class RefinementAnalyzer:
                     and key == "context"
                     and isinstance(value, dict)
                 ):
-                    file.write(f"### Context\n\n")
+                    file.write("### Context\n\n")
                     for filename, content in value.items():
                         file.write(f"#### {filename}\n\n")
                         # Check if content is code

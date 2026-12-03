@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import os
+from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -11,6 +13,29 @@ from src.git_utils import GitRepositoryManager, resolve_heavy_repo_reference
 
 
 class HeavyRepoReferenceTest(unittest.TestCase):
+    def test_standalone_import_preserves_dotenv_clone_http_setting(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # Legacy behavior treats any nonempty string, even "false", as set.
+            (root / ".env").write_text("CLONE_HTTP=false\n")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "from src.git_utils import normalize_repo_url; print(normalize_repo_url('https://github.com/example/repo.git'))",
+                ],
+                cwd=root,
+                env={"PATH": os.defpath, "HOME": str(root), "PYTHONPATH": str(repo)},
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            self.assertEqual(
+                result.stdout.strip(), "https://github.com/example/repo.git"
+            )
+
     def test_resolves_existing_directory_before_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo_dir = os.path.join(tmp, "my_repo")

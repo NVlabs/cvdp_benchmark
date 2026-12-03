@@ -57,7 +57,7 @@ class DataTransformer:
             # Create a patch for a new file
             lines = modified_content.splitlines()
             patch = []
-            patch.append(f"--- /dev/null")
+            patch.append("--- /dev/null")
             patch.append(f"+++ {filename}")
             patch.append(f"@@ -0,0 +1,{len(lines)} @@")
             for line in lines:

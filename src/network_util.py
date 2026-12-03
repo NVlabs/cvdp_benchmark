@@ -6,7 +6,6 @@ import subprocess
 import hashlib
 import time
 import yaml
-import logging
 
 
 def generate_network_name(dataset_path, shared=False):

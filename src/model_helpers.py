@@ -88,7 +88,7 @@ When generating files, return the file name in the correct place at the folder s
         if schema is not None:
             if isinstance(schema, list):
                 system_prompt += (
-                    f"\nProvide the response in one of the following JSON schemas: \n"
+                    "\nProvide the response in one of the following JSON schemas: \n"
                 )
                 schemas = []
                 for sch in schema:
@@ -228,7 +228,7 @@ When generating files, return the file name in the correct place at the folder s
             except json.JSONDecodeError:
                 # If still invalid JSON, leave as-is
                 pass
-        except:
+        except BaseException:
             # If regex or other processing fails, return original content
             pass
 

@@ -38,7 +38,7 @@ def mutate(filename, model=None):
 
         except Exception as e:
             if error > 0:
-                print(f"Error in json decoding... Trying again...")
+                print("Error in json decoding... Trying again...")
                 error -= 1
             else:
                 raise Exception(e)

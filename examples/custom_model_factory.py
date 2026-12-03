@@ -27,7 +27,7 @@ from src.llm_lib.model_factory import ModelFactory
 from src.config_manager import config
 
 # Import model implementations
-from src.llm_lib.openai_llm import OpenAI_Instance
+from src.llm_lib.openai_llm import OpenAI_Instance as OpenAI_Instance
 
 # Import our custom Claude implementation
 # NOTE: In a real implementation, you would uncomment this and ensure claude_instance.py is in the right place
@@ -110,7 +110,7 @@ if __name__ == "__main__":
         sbj_score_model = factory.create_model(
             model_name="sbj_score", context="Test context"
         )
-        print(f"Successfully created subjective scoring model")
+        print("Successfully created subjective scoring model")
         score = sbj_score_model.subjective_score(
             "Response text", "Reference text", "Problem prompt"
         )

@@ -12,7 +12,7 @@ from .network_util import (
 )
 from .model_helpers import ModelHelpers
 from .create_jsonl import create_jsonl
-from . import subjective
+from . import subjective as subjective
 from . import merge_in_memory
 from . import constants
 

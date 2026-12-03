@@ -121,7 +121,10 @@ class CodexLeaderboardTest(unittest.TestCase):
                 command = launcher.build_command(
                     args, subset, self.dataset_dir, self.output
                 )
-                value = lambda flag: command[command.index(flag) + 1]
+
+                def value(flag):
+                    return command[command.index(flag) + 1]
+
                 self.assertEqual(command[:2], [sys.executable, "run_samples.py"])
                 self.assertIn("-l", command)
                 self.assertEqual(value("-n"), "1")

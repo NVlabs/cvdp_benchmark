@@ -601,7 +601,7 @@ class DatasetSubsetCreator:
                 new_output = {}  # patches are stored directly in the patch field
 
             # Collect files from harness directories
-            files_found = False
+            _unused_files_found = False
             datapoint_files_count = 0
 
             # Process whitelisted directories
@@ -629,7 +629,7 @@ class DatasetSubsetCreator:
                             else:  # agentic
                                 new_output[rel_path] = content
 
-                            files_found = True
+                            _unused_files_found = True
                             datapoint_files_count += 1
                             files_added_count += 1
                         except Exception as file_e:
@@ -651,7 +651,7 @@ class DatasetSubsetCreator:
                         else:  # agentic
                             new_output[file_name] = content
 
-                        files_found = True
+                        _unused_files_found = True
                         datapoint_files_count += 1
                         files_added_count += 1
                     except Exception as file_e:
@@ -1336,7 +1336,7 @@ class DatasetSubsetCreator:
             with open(report_path, "w") as f:
                 json.dump(report_data, f, indent=2)
 
-            print(f"Filtered and updated report.json statistics")
+            print("Filtered and updated report.json statistics")
 
         except Exception as e:
             print(f"Error filtering report.json: {str(e)}")

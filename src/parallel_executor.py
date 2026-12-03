@@ -4,7 +4,7 @@
 import queue
 import time
 import logging
-from typing import Callable, List, Dict, Any, Optional, Union
+from typing import Callable, List, Dict, Any
 from threading import Thread
 from src.config_manager import config
 

@@ -11,10 +11,10 @@ for commercial EDA tools like Cadence, Synopsys, and other verification platform
 import json
 import logging
 import subprocess
-from typing import Set, List, Optional, Dict, Any
+from typing import Set, List, Dict, Any
 
 from .config_manager import config
-from .constants import VERIF_EDA_CATEGORIES, LICENSE_CONFIG
+from .constants import LICENSE_CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ def check_docker_image_exists(image_name: str) -> bool:
     """
     try:
         # Check if image exists locally
-        result = subprocess.run(
+        _unused_result = subprocess.run(
             ["docker", "image", "inspect", image_name],
             capture_output=True,
             text=True,

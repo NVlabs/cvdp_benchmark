@@ -11,7 +11,7 @@ import logging
 from .merge_in_memory import diff_apply
 from .llm_lib.openai_llm import OpenAI_Instance
 from .llm_lib.model_factory import ModelFactory
-from threading import Thread, Timer, current_thread
+from threading import Timer, current_thread
 from .create_jsonl import create_jsonl
 import queue
 from .model_helpers import ModelHelpers
@@ -38,7 +38,6 @@ import yaml
 from . import network_util
 from .dir_monitor import DirectorySizeMonitor
 from . import git_utils
-import psutil
 import sys
 
 # Load environment variables from .env file
@@ -459,7 +458,7 @@ When generating files, return the file name in the correct place at the folder s
             issue = int(data_point[-1])
             patches = self.get_patch_keys(id)
 
-        except:
+        except BaseException:
             print(f"{id} not available in the provided dataset.")
             raise ValueError(f"{id} not available in the provided dataset.")
 
@@ -498,7 +497,7 @@ When generating files, return the file name in the correct place at the folder s
 
         # Network configuration is now passed during construction, no need to set it after
 
-        return (harness != None and harness != {}, repo)
+        return (harness is not None and harness != {}, repo)
 
     def get_context_for_repo(self, id, model):
         """
@@ -522,7 +521,7 @@ When generating files, return the file name in the correct place at the folder s
         # Extract Context Information
         (harness, name, issue, patches) = self.extract_datapoint(id)
 
-        if not id in self.files:
+        if id not in self.files:
             print(
                 f"Creating harness environment for datapoint: {name}_{str(issue).zfill(4)}"
             )
@@ -1322,10 +1321,10 @@ class CopilotProcessor(DatasetProcessor):
             llm_retry_count = LLM_RETRY_COUNT
             while 1:
                 logfile = os.path.join(issue_dir, "prompts", f"{issue}.md")
-                print(f"Requesting valid response to model...")
+                print("Requesting valid response to model...")
 
                 try:
-                    if model != None:
+                    if model is not None:
                         cat = None
                         if (
                             "categories" in self.context[id]
@@ -1342,7 +1341,7 @@ class CopilotProcessor(DatasetProcessor):
                             timeout=MODEL_TIMEOUT,
                             category=cat,
                         )
-                    elif self.model != None:
+                    elif self.model is not None:
                         cat = None
                         if (
                             "categories" in self.context[id]
@@ -1466,7 +1465,7 @@ class CopilotProcessor(DatasetProcessor):
             try:
                 with open(docker_compose_yml, "r") as f:
                     harness_info["docker_compose"] = f.read()
-            except:
+            except BaseException:
                 pass
 
         # Check for test files in src directory
@@ -1480,7 +1479,7 @@ class CopilotProcessor(DatasetProcessor):
                     try:
                         with open(file_path, "r") as f:
                             harness_info["test_files"][rel_path] = f.read()
-                    except:
+                    except BaseException:
                         pass
 
         return harness_info if harness_info else None
@@ -1505,7 +1504,7 @@ class CopilotProcessor(DatasetProcessor):
         if "prompt" in refined_datapoint:
             # This appears to be a minimal response with just the modified fields
             # We'll merge it with the original datapoint later
-            print(f"Detected minimal refinement format with just the modified fields")
+            print("Detected minimal refinement format with just the modified fields")
 
             # Ensure we have the required fields for the minimal format
             if "reasoning" not in refined_datapoint:
@@ -1634,7 +1633,7 @@ class CopilotProcessor(DatasetProcessor):
         )
 
         if refinement_stats["with_scores"] > 0:
-            print(f"Refinement statistics:")
+            print("Refinement statistics:")
             print(
                 f"  - Datapoints with scores: {refinement_stats['with_scores']}/{refinement_stats['total']}"
             )
@@ -2165,7 +2164,7 @@ class AgenticProcessor(DatasetProcessor):
 
         # Identify repository naming
         name = self.context[id]["id"].split("_")
-        issue_dir = os.path.join(self.prefix, "cvdp_" + "_".join(name[1:-1]))
+        _unused_issue_dir = os.path.join(self.prefix, "cvdp_" + "_".join(name[1:-1]))
 
         # add prompt.json to the context
         context["prompt.json"] = json.dumps(self._build_agent_prompt_payload(id))
@@ -2531,7 +2530,7 @@ class AgenticProcessor(DatasetProcessor):
                         # Fallback if kill_process_tree is not available
                         try:
                             p.kill()
-                        except:
+                        except BaseException:
                             pass
 
                     # Execute kill command
@@ -2679,29 +2678,27 @@ class AgenticProcessor(DatasetProcessor):
         # Write the script with better error handling
         with open(script_path, "w") as script_file:
             script_file.write("#!/bin/bash\n\n")
-            script_file.write(
-                f"# Auto-generated script to run agent Docker container\n"
-            )
+            script_file.write("# Auto-generated script to run agent Docker container\n")
             script_file.write(
                 f"# Usage: {os.path.basename(script_path)} [-d] (where -d enables debug mode with bash entrypoint)\n"
             )
-            script_file.write(f"set -e\n\n")
+            script_file.write("set -e\n\n")
 
             # Parse command line arguments for debug mode
-            script_file.write(f"# Parse command line arguments\n")
-            script_file.write(f"DEBUG_MODE=false\n")
-            script_file.write(f"while getopts 'd' flag; do\n")
-            script_file.write(f'  case "${{flag}}" in\n')
-            script_file.write(f"    d) DEBUG_MODE=true ;;\n")
-            script_file.write(f"  esac\n")
-            script_file.write(f"done\n\n")
+            script_file.write("# Parse command line arguments\n")
+            script_file.write("DEBUG_MODE=false\n")
+            script_file.write("while getopts 'd' flag; do\n")
+            script_file.write('  case "${flag}" in\n')
+            script_file.write("    d) DEBUG_MODE=true ;;\n")
+            script_file.write("  esac\n")
+            script_file.write("done\n\n")
 
             # Add network handling if we have a network name
             if hasattr(self, "network_name") and self.network_name:
                 script_file.write(f"# Use shared bridge network: {self.network_name}\n")
-                script_file.write(f"NETWORK_CREATED=0\n\n")
+                script_file.write("NETWORK_CREATED=0\n\n")
 
-                script_file.write(f"# Check if network exists, create if needed\n")
+                script_file.write("# Check if network exists, create if needed\n")
                 script_file.write(
                     f"if ! docker network inspect {self.network_name} &>/dev/null; then\n"
                 )
@@ -2711,12 +2708,12 @@ class AgenticProcessor(DatasetProcessor):
                 script_file.write(
                     f"  docker network create --driver bridge {self.network_name}\n"
                 )
-                script_file.write(f"  NETWORK_CREATED=1\n")
-                script_file.write(f"fi\n\n")
+                script_file.write("  NETWORK_CREATED=1\n")
+                script_file.write("fi\n\n")
 
-            script_file.write(f"# Function to clean up resources\n")
-            script_file.write(f"cleanup() {{\n")
-            script_file.write(f'  echo "Cleaning up Docker resources..."\n')
+            script_file.write("# Function to clean up resources\n")
+            script_file.write("cleanup() {\n")
+            script_file.write('  echo "Cleaning up Docker resources..."\n')
 
             # Cleanup image
             script_file.write(
@@ -2725,47 +2722,47 @@ class AgenticProcessor(DatasetProcessor):
 
             # Only clean up network if we created it or if we're using default networks
             if hasattr(self, "network_name") and self.network_name:
-                script_file.write(f"  if [ $NETWORK_CREATED -eq 1 ]; then\n")
+                script_file.write("  if [ $NETWORK_CREATED -eq 1 ]; then\n")
                 script_file.write(
                     f'    echo "Removing Docker network {self.network_name}..."\n'
                 )
                 script_file.write(
                     f"    docker network rm {self.network_name} 2>/dev/null || true\n"
                 )
-                script_file.write(f"  fi\n")
+                script_file.write("  fi\n")
             else:
                 # Use more robust filtering approach for default networks
                 script_file.write(
                     f"  docker network ls --filter name={project_prefix} -q | xargs -r docker network rm 2>/dev/null || true\n"
                 )
 
-            script_file.write(f"}}\n\n")
-            script_file.write(f"# Set up cleanup trap\n")
-            script_file.write(f"trap cleanup EXIT\n\n")
+            script_file.write("}\n\n")
+            script_file.write("# Set up cleanup trap\n")
+            script_file.write("trap cleanup EXIT\n\n")
 
             # Run the container with or without debug entrypoint
-            script_file.write(f"# Run the agent container\n")
+            script_file.write("# Run the agent container\n")
             script_file.write(
                 f'echo "Running agent with project name: {project_name}"\n'
             )
-            script_file.write(f"# Get current user and group IDs\n")
-            script_file.write(f"USER_ID=$(id -u)\n")
-            script_file.write(f"GROUP_ID=$(id -g)\n\n")
-            script_file.write(f'if [ "$DEBUG_MODE" = true ]; then\n')
+            script_file.write("# Get current user and group IDs\n")
+            script_file.write("USER_ID=$(id -u)\n")
+            script_file.write("GROUP_ID=$(id -g)\n\n")
+            script_file.write('if [ "$DEBUG_MODE" = true ]; then\n')
             script_file.write(
-                f'  echo "DEBUG MODE: Starting container with bash entrypoint"\n'
+                '  echo "DEBUG MODE: Starting container with bash entrypoint"\n'
             )
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID --entrypoint bash agent\n"
             )
-            script_file.write(f"else\n")
+            script_file.write("else\n")
             script_file.write(
                 f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n"
             )
-            script_file.write(f"fi\n")
-            script_file.write(f"exit_code=$?\n\n")
-            script_file.write(f"# Exit with the same code as the docker command\n")
-            script_file.write(f"exit $exit_code\n")
+            script_file.write("fi\n")
+            script_file.write("exit_code=$?\n\n")
+            script_file.write("# Exit with the same code as the docker command\n")
+            script_file.write("exit $exit_code\n")
 
         # Make the script executable
         os.chmod(script_path, 0o755)
@@ -3220,7 +3217,7 @@ class AgenticProcessor(DatasetProcessor):
                 status_file = os.path.join(issue_path, "agent_changes.patch")
                 with open(status_file, "w", encoding="utf-8") as f:
                     f.write(f"# Error generating patch: {e}\n")
-                print(f"[INFO] Created error status in agent_changes.patch")
+                print("[INFO] Created error status in agent_changes.patch")
             except Exception as e2:
                 print(f"[ERROR] Failed to create error status file: {e2}")
 
@@ -3292,7 +3289,7 @@ class AgenticProcessor(DatasetProcessor):
         commit_sha = getattr(self, "commit_hash", None) or ctx.get("context", {}).get(
             "commit"
         )
-        data_point = id.split("_")
+        _unused_data_point = id.split("_")
 
         # Resolve bare repo names under CVDP_HEAVY_REPOS_PATH. This supports
         # either unpacked repositories (my_repo/) or Git bundles
@@ -3311,7 +3308,7 @@ class AgenticProcessor(DatasetProcessor):
             ):
                 repo_url = repo_url.split("github.com/")[-1]
                 repo_url = f"git@github.com:{repo_url}.git"
-        except:
+        except BaseException:
             pass
 
         if repo_url and commit_sha:

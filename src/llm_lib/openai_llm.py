@@ -4,11 +4,7 @@
 import openai
 import os
 import logging
-import json
-import re
-import time
-import requests
-from typing import Optional, Any, Dict
+from typing import Optional
 from src.config_manager import config
 from src.model_helpers import ModelHelpers
 
@@ -35,10 +31,10 @@ class OpenAI_Instance:
 
         api_key = config.get("OPENAI_USER_KEY")
 
-        if (key == None) and (api_key == None):
+        if (key is None) and (api_key is None):
             raise ValueError("Unable to create Chat Model")
 
-        elif key != None:
+        elif key is not None:
             self.chat = openai.OpenAI(api_key=key)
             logging.info(
                 f"Created OpenAI Model using the provided key. Using model: {self.model}"
@@ -108,7 +104,7 @@ class OpenAI_Instance:
         Returns:
             The model's response as text
         """
-        if self.chat == None:
+        if self.chat is None:
             raise ValueError("Unable to detect Chat Model")
 
         # Import and use ModelHelpers
