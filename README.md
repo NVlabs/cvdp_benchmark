@@ -4,7 +4,7 @@ The CVDP Benchmark is a framework for evaluating LLM and agent solutions on hard
 
 ## Front Matter
 
-**Infrastructure v1.2.0**: See the [changelog](CHANGELOG.md) for runner fixes, experimental Harbor support, and the Codex CLI adapter. The Hugging Face v1.1.0 datasets remain unchanged; record runner and dataset versions separately.
+**Infrastructure v1.2.1**: See the [changelog](CHANGELOG.md) for replay, workspace preparation, patch-parser, and Harbor installation fixes, plus validation scope and upgrade notes. Experimental Harbor support and the Codex CLI adapter remain available. The Hugging Face v1.1.0 datasets remain unchanged; record runner and dataset versions separately.
 
 **Dataset**: The CVDP Benchmark dataset is available on Hugging Face at [🤗 nvidia/cvdp-benchmark-dataset](https://huggingface.co/datasets/nvidia/cvdp-benchmark-dataset).
 
@@ -34,7 +34,7 @@ The CVDP Benchmark is a framework for evaluating LLM and agent solutions on hard
 
 ### Build the Open-Source Simulation Image
 
-The v1.2.0 runner retains the dedicated open-source simulation image introduced in v1.1.0 for non-commercial simulation tasks. Build it once after cloning the repository:
+The v1.2.1 runner retains the dedicated open-source simulation image introduced in v1.1.0 for non-commercial simulation tasks. Build it once after cloning the repository:
 
 ```bash
 docker build -f docker/Dockerfile.sim -t nvidia/cvdp-sim:v1.0.0 .

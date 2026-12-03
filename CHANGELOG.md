@@ -5,7 +5,13 @@ and linked infrastructure commits. Dataset-only changes are labeled separately.
 Historical dates are omitted where a release date is not recorded; unversioned
 runner updates are listed separately.
 
-## Unreleased — v1.2.1 infrastructure fixes
+## v1.2.1 (2026-12-02)
+
+v1.2.1 fixes replay, workspace preparation, patch application, and Harbor
+installation. Hugging Face data, checked-in example datasets, task specifications,
+and graders are unchanged.
+
+### Fixed
 
 - Repair legacy `--answers` replay: load metadata before preparation, restore
   replacements deterministically, evaluate only supplied/selected tasks, and
@@ -20,8 +26,8 @@ runner updates are listed separately.
   `--no-patch`: empty or all-blank code-generation reference maps are treated
   as withheld, including before forced format conversion. Converted dataset
   sidecars preserve withheld references; regenerate older sidecars from their
-  original datasets before golden evaluation. Individual empty
-  files in otherwise meaningful reference maps remain valid. Failed sample
+  original datasets before golden evaluation. Individual empty files in otherwise
+  meaningful reference maps remain valid. Failed sample
   processes stop aggregation of stale reports.
 - Omit absent generated Python bytecode caches when the corresponding Python
   source is present in the harness. Missing required source files still fail
@@ -33,15 +39,46 @@ runner updates are listed separately.
   Regenerate converted datasets and prepared candidates to pick up these fixes.
 - Correct “helpful assistance” to “helpful assistant” in both system-prompt
   definitions. Use fresh response caches when comparing this runner revision.
-- Add pinned Ruff correctness checks and CI for the synthetic offline suite on
-  Python 3.11/3.12. Formatting checks initially cover the new replay/preparation
-  code; broader formatting and dataset harness linting remain separate work.
 - Pin the compatible Daytona SDK for Harbor 0.1.44 in both the default isolated
   launcher and optional installation requirements. Fresh installs can start
   local Docker jobs without importing the incompatible Daytona 2.x API.
 
-Hugging Face data and checked-in example datasets are unchanged. These are
-infrastructure fixes, not corrections to task specifications or graders.
+### Validation and compatibility
+
+- Add pinned Ruff correctness checks and CI for the synthetic offline suite on
+  Python 3.11/3.12, plus an isolated Harbor dependency-installation and job-import
+  check. Formatting checks cover the new replay/preparation code; broader
+  formatting and dataset harness linting remain separate work.
+- Local offline checks passed **297 tests on each of Python 3.11 and 3.12**,
+  along with Ruff checks. Independent synthetic patch checks matched Git on
+  **2,680 forward and reverse applications**.
+- Real controls covered **12 tasks, including four heavy tasks**, through native
+  and Harbor execution: **48 evaluations** in total. Each backend passed all
+  12 golden controls and failed all 12 no-patch controls as expected. All
+  **24 candidate comparisons and 30 named service outcomes** matched. Harbor
+  replayed identical prepared candidates; these checks establish sampled grading
+  parity, not model-generation or general execution equivalence.
+- Fresh pip and isolated-launcher installs resolved Harbor **0.1.44** with
+  Daytona **0.121.0**, passed job imports and dependency checks, and matched
+  native synthetic pass/fail controls.
+
+The offline and real-control checks exercised runtime contents committed in
+`efc76a3`; the release metadata update changes documentation only. Four earlier
+live Codex smoke checks at `a05fa82` passed on a standard task and a heavy task
+through both native and Harbor, using host-login authentication. Those live
+checks predate the final preparation and patch-parser fixes. Live stock Harbor
+API-key authentication was not validated.
+
+Coverage is a representative OSS sample, not a full-dataset or commercial-tool
+sweep. Private reference solutions and validation artifacts are not release
+assets. Publication is gated on hosted CI for the release commit.
+
+Use fresh response caches after the system-prompt correction and regenerate
+converted datasets and prepared candidates after the preparation/parser fixes.
+For golden tasks whose patches clear every output file, retain the native
+agentic format: an all-empty converted replacement map is indistinguishable
+from withheld references and is rejected. Legacy `--answers` replay requires
+a fresh prefix; `--regenerate-report` on a replay prefix is currently rejected.
 
 ## v1.2.0 (2026-12-02)
 
