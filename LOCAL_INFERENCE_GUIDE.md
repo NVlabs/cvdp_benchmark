@@ -10,6 +10,10 @@ in `prompt_response.jsonl`; these formats are different.
 
 ## Legacy file-map replay
 
+Legacy `--answers` replay is supported only by the native runner. Harbor export,
+execution, and report import (`--convert-to-harbor`, `--run-with-harbor`, and
+`--harbor-report`) reject `--answers`.
+
 Each nonblank JSONL line contains exactly one dataset ID with `input` and
 `output` file mappings. `input` holds the starting files and `output` holds
 complete replacement contents, not unified diffs:

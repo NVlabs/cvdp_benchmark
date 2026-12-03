@@ -52,6 +52,12 @@ and graders are unchanged.
 - Local offline checks passed **297 tests on each of Python 3.11 and 3.12**,
   along with Ruff checks. Independent synthetic patch checks matched Git on
   **2,680 forward and reverse applications**.
+- Production file-map validation passed for **3,188 rows across 22 published
+  dataset files**, with input hashes unchanged. This checks preparation inputs;
+  it does not execute every harness or grade every task.
+- Production-generated saved answers replayed successfully for standard copilot
+  and agentic synthetic tasks. Checks compared all restored file contents;
+  these two roundtrips did not launch Docker or call a model.
 - Real controls covered **12 tasks, including four heavy tasks**, through native
   and Harbor execution: **48 evaluations** in total. Each backend passed all
   12 golden controls and failed all 12 no-patch controls as expected. All
@@ -63,22 +69,28 @@ and graders are unchanged.
   native synthetic pass/fail controls.
 
 The offline and real-control checks exercised runtime contents committed in
-`efc76a3`; the release metadata update changes documentation only. Four earlier
-live Codex smoke checks at `a05fa82` passed on a standard task and a heavy task
-through both native and Harbor, using host-login authentication. Those live
-checks predate the final preparation and patch-parser fixes. Live stock Harbor
-API-key authentication was not validated.
+`efc76a3`; subsequent documentation updates leave those runtime files unchanged.
+Four earlier live Codex smoke checks at `a05fa82` passed on a standard task and
+a heavy task through both native and Harbor, using host-login authentication.
+Those live checks predate the final preparation and patch-parser fixes. Live
+stock Harbor API-key authentication was not validated.
 
-Coverage is a representative OSS sample, not a full-dataset or commercial-tool
-sweep. Private reference solutions and validation artifacts are not release
-assets. Publication is gated on hosted CI for the release commit.
+Execution coverage is a representative OSS sample, not a full-dataset or
+commercial-tool sweep. Private reference solutions and validation artifacts are
+not release assets. Publication is gated on hosted CI for the release commit.
+
+The historical preparation failure and 0% result in
+[#15](https://github.com/NVlabs/cvdp_benchmark/issues/15) were not reproduced
+with the available inputs. This release hardens preparation but does not
+establish the cause of that report.
 
 Use fresh response caches after the system-prompt correction and regenerate
 converted datasets and prepared candidates after the preparation/parser fixes.
 For golden tasks whose patches clear every output file, retain the native
 agentic format: an all-empty converted replacement map is indistinguishable
-from withheld references and is rejected. Legacy `--answers` replay requires
-a fresh prefix; `--regenerate-report` on a replay prefix is currently rejected.
+from withheld references and is rejected. Legacy `--answers` replay is native-only;
+Harbor export, execution, and report import reject it. Replay requires a fresh
+prefix; `--regenerate-report` on a replay prefix is currently rejected.
 
 ## v1.2.0 (2026-12-02)
 

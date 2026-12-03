@@ -157,6 +157,10 @@ and explicit queue-timeout options are not accepted in Harbor mode. An inherited
 `QUEUE_TIMEOUT` setting from the environment or `.env` is ignored because Harbor
 manages its own queue.
 
+Legacy `--answers` file-map replay is native-only. Harbor export, execution,
+and report import reject it; see the
+[native replay guide](LOCAL_INFERENCE_GUIDE.md#legacy-file-map-replay).
+
 `--harbor-agent-import-path MODULE:CLASS` selects a custom agent instead of a
 named agent. `--harbor-agent-kwarg KEY=VALUE` may be repeated with distinct keys;
 JSON values are decoded, and other values remain strings. `--agent` and
