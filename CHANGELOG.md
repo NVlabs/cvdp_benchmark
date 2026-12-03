@@ -5,7 +5,7 @@ and linked infrastructure commits. Dataset-only changes are labeled separately.
 Historical dates are omitted where a release date is not recorded; unversioned
 runner updates are listed separately.
 
-## v1.2.2 (Unreleased)
+## v1.2.2 (2026-12-03)
 
 This infrastructure update leaves Hugging Face data, checked-in example datasets,
 task specifications, and graders unchanged.
@@ -43,9 +43,12 @@ task specifications, and graders unchanged.
   Docker paths used the same freshly built OSS image. Ten default-mode generated
   agent/harness scripts matched v1.2.1 byte for byte across the checked paths.
 
+The local checks exercised `3cf466d`. Subsequent release metadata and README
+updates leave the runtime files unchanged.
+
 These checks cover synthetic infrastructure behavior. They do not establish
 real-task score parity, live-model performance, or commercial-tool coverage.
-Hosted CI on the eventual release commit remains a publication gate.
+Hosted CI on the final release commit remains a publication gate.
 
 ### Acknowledgements
 
