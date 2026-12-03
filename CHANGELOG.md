@@ -5,6 +5,52 @@ and linked infrastructure commits. Dataset-only changes are labeled separately.
 Historical dates are omitted where a release date is not recorded; unversioned
 runner updates are listed separately.
 
+## v1.2.2 (Unreleased)
+
+This infrastructure update leaves Hugging Face data, checked-in example datasets,
+task specifications, and graders unchanged.
+
+### Fixed
+
+- Add opt-in terminal allocation for native batch agents that require a PTY
+  while output is redirected to logs ([#34](https://github.com/NVlabs/cvdp_benchmark/issues/34),
+  [#35](https://github.com/NVlabs/cvdp_benchmark/pull/35)). Set
+  `CVDP_AGENT_TTY=always`; the default `auto` preserves Compose detection, and
+  `never` disables terminal allocation. Explicit modes detach host stdin, so
+  agents must still run unattended. Invalid settings fail before preparation.
+  Both native script generators retain exit codes and their existing interactive
+  debug-shell behavior. Harbor manages its own agent terminal.
+- Complete Ruff formatting and baseline lint checks for maintained infrastructure
+  Python, including entrypoints, examples, and shipped Harbor verifier templates
+  ([#26](https://github.com/NVlabs/cvdp_benchmark/issues/26)). Keep formatting in a
+  separate mechanical commit and preserve configuration-loading import side
+  effects. Dataset-embedded harness formatting remains a separate workstream.
+
+### Validation
+
+- Expand CI formatting checks to all maintained Python files and add synthetic
+  Docker smoke checks through native execution and Harbor. Both use the same
+  explicitly selected local OSS image, record its image ID, and run without
+  model credentials or benchmark/reference inputs.
+- Check redirected-output terminal behavior, chosen agent exit codes, synthetic
+  workspace edits, timeout cleanup, concurrent native harness execution,
+  positive/negative/timeout controls, Harbor's repeated attempts and Pass@2,
+  and standalone report reimport. Smoke subprocesses use isolated environments
+  with `.env` loading disabled and bounded execution times.
+- Local validation passed **307 offline tests on each of Python 3.11 and 3.12**,
+  **12 native launcher probes** (including timeout cleanup), **three native
+  harness controls**, and **six Harbor trials plus standalone reimport**. Both
+  Docker paths used the same freshly built OSS image. Ten default-mode generated
+  agent/harness scripts matched v1.2.1 byte for byte across the checked paths.
+
+These checks cover synthetic infrastructure behavior. They do not establish
+real-task score parity, live-model performance, or commercial-tool coverage.
+Hosted CI on the eventual release commit remains a publication gate.
+
+### Acknowledgements
+
+- @Surya-Gunukula — [#35](https://github.com/NVlabs/cvdp_benchmark/pull/35)
+
 ## v1.2.1 (2026-12-02)
 
 v1.2.1 fixes replay, workspace preparation, patch application, and Harbor

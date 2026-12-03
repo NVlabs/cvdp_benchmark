@@ -31,7 +31,7 @@ jobs:
             requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: ruff format --check src/answers.py src/preparation.py tests/test_answers_replay.py tests/test_preparation.py
+      - run: ruff format --check .
       - run: python -m unittest discover -s tests -v
 
   harbor-dependencies:
@@ -49,3 +49,39 @@ jobs:
       - run: .venv-harbor/bin/python -m pip check
       # --version does not load the environment factory used by actual jobs.
       - run: .venv-harbor/bin/python -c "from harbor.job import Job"
+
+  synthetic-docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m venv .venv-harbor
+      - run: .venv-harbor/bin/python -m pip install -r requirements-harbor.txt
+      - name: Build OSS image with a minimal public context
+        run: |
+          mkdir -p "$RUNNER_TEMP/cvdp-image-context/docker"
+          cp docker/requirements.txt "$RUNNER_TEMP/cvdp-image-context/docker/requirements.txt"
+          docker build -f docker/Dockerfile.sim -t cvdp-synthetic-smoke:ci "$RUNNER_TEMP/cvdp-image-context"
+      - name: Native launchers and synthetic harness controls
+        run: python tools/verify_native_live.py --image cvdp-synthetic-smoke:ci --output-dir "$RUNNER_TEMP/cvdp-native-smoke"
+      - name: Harbor controls, timeouts, reports, and standalone import
+        run: python tools/verify_harbor_live.py --image cvdp-synthetic-smoke:ci --harbor-executable "$GITHUB_WORKSPACE/.venv-harbor/bin/harbor" --output-dir "$RUNNER_TEMP/cvdp-harbor-smoke"
+      - name: Show synthetic diagnostics on failure
+        if: failure()
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          paths = [root / name / "run.log" for name in ("cvdp-native-smoke", "cvdp-harbor-smoke")]
+          paths += list((root / "cvdp-harbor-smoke/run/harbor_jobs").glob("*/*/verifier/test-stdout.txt"))
+          for path in paths:
+              if path.is_file():
+                  print(f"\n{path.name}:\n{path.read_text(errors='replace')[-8000:]}")
+          PY

@@ -204,6 +204,13 @@ class ConfigManager:
             description="Optional agent container memory limit, e.g. 12g; disables swap when set",
         )
 
+        self.register_config(
+            "CVDP_AGENT_TTY",
+            default="auto",
+            type_cast=str,
+            description="Native batch-agent terminal allocation: auto, always, or never",
+        )
+
         # EDA Tool Infrastructure Configuration
         self.register_config(
             "VERIF_EDA_IMAGE",

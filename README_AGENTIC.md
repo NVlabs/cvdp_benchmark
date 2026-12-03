@@ -208,6 +208,29 @@ python run_benchmark.py -f dataset.jsonl -l -g my-agent-image
 
 See the [Claude Code adapter](examples/claude-code-agent/README.md) and [Codex adapter](examples/codex-agent/README.md) for adapter-specific build and authentication instructions using the runner's existing passthrough settings.
 
+Some agents require a terminal even when running unattended. Native runs capture
+agent output in log files, so Compose's automatic terminal detection normally
+disables terminal allocation. Set `CVDP_AGENT_TTY=always` for these agents:
+
+```bash
+CVDP_AGENT_TTY=always python run_benchmark.py -f dataset.jsonl -l -g my-agent-image
+```
+
+`CVDP_AGENT_TTY` accepts `auto` (the default, preserving Compose detection),
+`always`, or `never`; values are case-insensitive and surrounding whitespace is
+ignored. Empty values select `auto`; other values are rejected before preparation.
+`always` uses `--no-TTY=false --interactive=false`, and `never` uses
+`--no-TTY --interactive=false`. Explicit modes require Docker Compose v2 with
+these options (validated with v2.27.0). Check `docker compose run --help` if using
+an older installation. Plain `-t` can fail when host stdin is closed.
+
+Explicit modes leave host stdin detached. The container can still see a PTY on
+stdin in `always` mode, so use the agent's unattended mode: a prompt waiting for
+input can run until `DOCKER_TIMEOUT_AGENT`. Terminal output can contain ANSI
+escapes and carriage returns. The interactive `run_docker_agent.sh -d` debug
+shell keeps its existing behavior. This setting is native-only; Harbor manages
+its own agent terminal and does not use it.
+
 For traditional directory-backed datapoints, the runner exposes and accepts changes under project workspace roots discovered from the generated harness directory. Benchmark infrastructure such as `prompt.json`, Dockerfiles, generated compose/scripts, `before/`, `src/`, and `rundir/` remains protected or ignored. Set `CVDP_AGENT_WORKSPACE_ROOTS` to a comma-separated list to override the discovered project roots for custom layouts.
 
 ### Docker Compose for Test Harness

@@ -13,6 +13,7 @@ import os
 import sys
 from .config_manager import config
 from .docker_resources import parse_memory_limit
+from .agent_terminal import agent_run_terminal_flags
 
 
 class _QueueTimeoutAction(argparse.Action):
@@ -209,8 +210,9 @@ def add_validation_checks(args: argparse.Namespace) -> None:
             print(f"Evaluation error: {error}", file=sys.stderr)
             raise SystemExit(2) from error
 
-    # Validate global resource settings before dataset preparation or model calls.
+    # Validate resource and terminal settings before preparation or model calls.
     try:
+        agent_run_terminal_flags(config.get("CVDP_AGENT_TTY"))
         for setting in ("DOCKER_HARNESS_MEMORY_LIMIT", "DOCKER_AGENT_MEMORY_LIMIT"):
             parse_memory_limit(config.get(setting), setting)
     except ValueError as error:

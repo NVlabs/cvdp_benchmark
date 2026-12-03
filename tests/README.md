@@ -10,15 +10,15 @@ Install development dependencies and run the same checks as CI:
 ```bash
 python -m pip install -r requirements-dev.txt
 ruff check .
-ruff format --check src/answers.py src/preparation.py tests/test_answers_replay.py tests/test_preparation.py
+ruff format --check .
 python -m unittest discover -s tests -v
 ```
 
-Ruff is pinned in `requirements-dev.txt`. The initial rule set checks syntax,
-invalid comparisons/control flow, and undefined names across the runner,
-`src/`, `tests/`, and `tools/`. Formatting is checked for the new replay and
-preparation modules and their tests. Expanding style rules or formatting older
-files is separate work; embedded dataset harnesses are outside this scope.
+Ruff is pinned in `requirements-dev.txt`. Its rule set checks syntax,
+invalid comparisons/control flow, undefined names, and unused imports/locals.
+Linting and formatting cover all maintained Python entrypoints (`run_*.py`),
+`src/` including shipped Harbor verifier templates, `tests/`, `tools/`, and
+`examples/`. Embedded dataset harnesses remain outside this infrastructure scope.
 GitHub Actions runs these checks on Python 3.11 and 3.12 with synthetic fixtures,
 read-only repository permissions, and no model credentials or private inputs.
 A separate Python 3.12 job installs `requirements-harbor.txt` into a fresh
@@ -45,9 +45,10 @@ It uses synthetic fixtures and mocked model/process calls; it does not call
 model APIs, launch containers, or read reference solutions. Compose
 configuration checks require the Docker Compose CLI and skip when unavailable.
 
-The separate, opt-in `tools/verify_harbor_live.py` smoke test launches real
-Harbor/Docker trials with synthetic fixtures and the no-op agent. See
+The separate `tools/verify_native_live.py` and `tools/verify_harbor_live.py`
+smoke checks launch real Docker containers using only synthetic fixtures. CI
+builds a shared OSS simulator image and runs both; local runs are opt-in. See
 [README_HARBOR.md](../README_HARBOR.md#synthetic-live-smoke-test) for setup and
 the `--prepare-only` option. `tools/verify_harbor_agent.py` additionally makes
-model requests to verify agent-created RTL over two attempts. Both smoke tools
-are opt-in and are not part of unittest discovery.
+model requests to verify agent-created RTL over two attempts. The model-backed tool is not run by CI. None of these smoke tools is part of
+unittest discovery.

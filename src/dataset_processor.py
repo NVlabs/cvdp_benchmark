@@ -16,6 +16,7 @@ from .create_jsonl import create_jsonl
 import queue
 from .model_helpers import ModelHelpers
 from .config_manager import config
+from src.agent_terminal import agent_run_terminal_flags
 from .preparation import (
     PreparationError,
     is_repository_task,
@@ -2646,6 +2647,8 @@ class AgenticProcessor(DatasetProcessor):
             docker_compose_path (str): Path to the docker-compose-agent.yml file
             project_name (str): Docker Compose project name
         """
+        terminal_flags = agent_run_terminal_flags(config.get("CVDP_AGENT_TTY"))
+
         # Ensure docker_compose_path is absolute
         docker_compose_path = os.path.abspath(docker_compose_path)
         docker_dir = os.path.dirname(docker_compose_path)
@@ -2757,7 +2760,7 @@ class AgenticProcessor(DatasetProcessor):
             )
             script_file.write("else\n")
             script_file.write(
-                f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n"
+                f"  docker compose {compose_args} -p {project_name} run --rm {terminal_flags}--user $USER_ID:$GROUP_ID agent\n"
             )
             script_file.write("fi\n")
             script_file.write("exit_code=$?\n\n")

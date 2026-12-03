@@ -13,6 +13,7 @@ from src import git_utils
 import dotenv
 from src.dir_monitor import DirectorySizeMonitor
 from src.config_manager import config
+from src.agent_terminal import agent_run_terminal_flags
 from src.docker_resources import compose_file_args
 from src.constants import (
     SCORING_CONFIG,
@@ -865,6 +866,8 @@ class Repository:
             agent_image (str, optional): Docker image to use for the agent
             project_name (str, optional): Docker Compose project name to use.
         """
+        terminal_flags = agent_run_terminal_flags(config.get("CVDP_AGENT_TTY"))
+
         # Ensure docker_compose_path is absolute
         docker_compose_path = os.path.abspath(docker_compose_path)
         docker_dir = os.path.dirname(docker_compose_path)
@@ -994,7 +997,7 @@ class Repository:
             )
             script_file.write("else\n")
             script_file.write(
-                f"  docker compose {compose_args} -p {project_name} run --rm --user $USER_ID:$GROUP_ID agent\n"
+                f"  docker compose {compose_args} -p {project_name} run --rm {terminal_flags}--user $USER_ID:$GROUP_ID agent\n"
             )
             script_file.write("fi\n")
             script_file.write("exit_code=$?\n\n")

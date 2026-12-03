@@ -6,13 +6,29 @@
 import argparse
 from collections import Counter
 import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+if __package__:
+    from .smoke_support import (
+        benchmark_command,
+        clean_environment,
+        inspect_image,
+        run_logged,
+        run_benchmark_logged,
+        write_summary,
+    )
+else:
+    from smoke_support import (
+        benchmark_command,
+        clean_environment,
+        inspect_image,
+        run_logged,
+        run_benchmark_logged,
+        write_summary,
+    )
+
+
 EXPECTED = {
     "cvdp_agentic_smoke_pass": 1.0,
     "cvdp_agentic_smoke_fail": 0.0,
@@ -126,10 +142,32 @@ def verify_reports(prefix):
         "pass_k": 2,
         "expected_probabilities": EXPECTED,
         "verified": True,
+        "observations": sorted(
+            [
+                {
+                    "task_id": trial["task_id"],
+                    "identity_kind": trial["identity_kind"],
+                    "identity": trial["identity"],
+                    "rewards": (trial["trial_result"].get("verifier_result") or {}).get(
+                        "rewards"
+                    ),
+                    "exception_type": (
+                        trial["trial_result"].get("exception_info") or {}
+                    ).get("exception_type"),
+                }
+                for trial in trials
+            ],
+            key=lambda item: (item["task_id"], item["identity_kind"], item["identity"]),
+        ),
+        "sample_results": {
+            key: value["sample_results"] for key, value in problems.items()
+        },
     }
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Run smoke checks without Python -O")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output-dir",
@@ -146,6 +184,11 @@ def main():
         action="store_true",
         help="Export and validate config without Harbor or Docker",
     )
+    parser.add_argument(
+        "--image",
+        default="nvidia/cvdp-sim:v1.0.0",
+        help="Already built local OSS simulator image",
+    )
     args = parser.parse_args()
     root = args.output_dir.resolve()
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
@@ -154,9 +197,7 @@ def main():
     dataset = root / "synthetic.jsonl"
     dataset.write_text("".join(json.dumps(row) + "\n" for row in synthetic_rows()))
     prefix = root / "run"
-    command = [
-        sys.executable,
-        str(REPO_ROOT / "run_benchmark.py"),
+    command = benchmark_command(
         "-f",
         str(dataset),
         "-p",
@@ -170,32 +211,22 @@ def main():
         "2",
         "--harbor-n-concurrent",
         "1",
-    ]
+    )
     if args.harbor_executable:
         command += ["--harbor-executable", args.harbor_executable]
     if args.prepare_only:
         command.append("--harbor-dry-run")
-    environment = os.environ.copy()
+    environment = clean_environment(root)
     environment.update(
-        DOCKER_TIMEOUT="5",
+        DOCKER_TIMEOUT="15",
         DOCKER_TIMEOUT_AGENT="30",
         DOCKER_AGENT_MEMORY_LIMIT="512m",
         DOCKER_HARNESS_MEMORY_LIMIT="512m",
-        OSS_SIM_IMAGE="nvidia/cvdp-sim:v1.0.0",
+        OSS_SIM_IMAGE=args.image,
         PYTHONDONTWRITEBYTECODE="1",
     )
-    with (root / "run.log").open("x") as log:
-        result = subprocess.run(
-            command,
-            cwd=REPO_ROOT,
-            env=environment,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-    if result.returncode:
-        raise RuntimeError(
-            f"Benchmark exited {result.returncode}; inspect {root / 'run.log'}"
-        )
+    image_info = {} if args.prepare_only else inspect_image(args.image, environment)
+    run_benchmark_logged(command, root, prefix, environment, "run.log", timeout=600)
     job = json.loads((prefix / "harbor_job.json").read_text())
     assert len(job["tasks"]) == 3 and job["datasets"] == [], job
     if args.prepare_only:
@@ -204,8 +235,28 @@ def main():
         )
         return
     summary = verify_reports(prefix)
-    summary["harbor_executable"] = args.harbor_executable
-    (root / "verification.json").write_text(json.dumps(summary, indent=2) + "\n")
+    job_dir = Path(job["jobs_dir"]) / job["job_name"]
+    reimport = root / "reimport"
+    run_logged(
+        benchmark_command(
+            "-f",
+            dataset,
+            "-p",
+            reimport,
+            "--harbor-report",
+            job_dir,
+            "--harbor-pass-k",
+            "2",
+        ),
+        root,
+        environment,
+        "reimport.log",
+    )
+    assert verify_reports(reimport) == summary
+    summary.update(
+        image_info, standalone_reimport=True, harbor_executable=args.harbor_executable
+    )
+    write_summary(root, summary)
     print(
         f"Live Harbor verification passed: six trials, including failures and timeouts. Artifacts: {root}"
     )

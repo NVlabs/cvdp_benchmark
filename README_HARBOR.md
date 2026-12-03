@@ -289,18 +289,35 @@ python tools/verify_harbor_live.py --output-dir /tmp/cvdp-harbor-smoke \
   --harbor-executable /path/to/isolated/bin/harbor
 ```
 
-This uses the standard `nvidia/cvdp-sim:v1.0.0` image and Harbor's `nop` agent,
+Use `--image LOCAL_TAG` to select an already built OSS image; the default is
+`nvidia/cvdp-sim:v1.0.0`. The check records its local image ID and Docker/Compose
+versions. It uses Harbor's `nop` agent,
 with no model requests or benchmark/reference data. Three synthetic tasks
 (pass, exit status 9, and verifier timeout) run twice each. Assertions check
 all six imported attempts, Pass@2, environment quoting/precedence, relative
 harness paths, attached compiler include paths, EDA Python package visibility,
-and the actual 512 MiB container memory cap. The timeout is deliberate; its
+and the actual 512 MiB container memory cap. A standalone report import must
+reproduce the same six observations and Pass@2. The timeout is deliberate; its
 failed observation must survive reporting. Harbor 0.1.44 internally retries
 verification once, independently of job-level retries, so a timeout trial can
-take more than the configured five seconds. Keep the fresh
+take more than the configured 15 seconds. Keep the fresh
 output directory for the run log, job/trial artifacts, reports, and
 `verification.json`. Add `--prepare-only` to export and check the configuration
 without installing Harbor or invoking Docker.
+
+Both this check and `tools/verify_native_live.py --image LOCAL_TAG --output-dir
+/tmp/cvdp-native-smoke` run with a fresh home and working directory, an allow-listed
+environment, and `.env` loading disabled. The native check exercises generated
+agent launchers in all three terminal modes with host stdin connected to `/dev/null` and redirected
+logs, then checks pass, explicit failure, and timeout harness outcomes with two
+workers. Timed-out terminal probes are removed by their exact Compose project.
+These tools currently require a Git checkout and the default local Docker daemon
+with a globally available Compose plugin; host Docker contexts, registry
+credentials, rootless endpoints, and proxy settings are not forwarded.
+These are synthetic infrastructure checks, not real-task or live-model
+validation. CI builds the OSS image from `docker/Dockerfile.sim` using a minimal
+context containing only `docker/requirements.txt`, and runs both checks against
+that same image.
 
 To exercise a model-backed agent, configure that agent's credentials and run:
 
