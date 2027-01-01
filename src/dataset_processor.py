@@ -2142,6 +2142,10 @@ class AgenticProcessor(DatasetProcessor):
                 manage_network=getattr(self, "manage_network", True),
                 requires_eda_license=requires_eda_license,
             )
+        elif int(datapoint["categories"][0][3:]) in CODE_COMPREHENSION_CATEGORIES:
+            # The base class passes the LLM judge on for scoring and returns
+            # whether the task has a harness
+            return super().create_repository(id, harness, name, issue, patches)
         else:
             repo = repository.Repository(
                 name,
@@ -3033,6 +3037,9 @@ class AgenticProcessor(DatasetProcessor):
 
                     self._mark_no_patch_if_applicable(agent_metadata, accepted_changes)
                     self._apply_agent_metadata(result, agent_metadata)
+
+                    # Comprehension scoring reads the answer from self.files
+                    self.files[id] = result
 
             # Store the results for later use
             self.agent_results[id] = result

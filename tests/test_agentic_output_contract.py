@@ -5,14 +5,18 @@
 
 import copy
 from contextlib import redirect_stdout
+from functools import partial
 import io
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from src.data_transformer import DataTransformer
 from src.dataset_processor import AgenticProcessor
+from src.report import Report
 
 
 REQUEST = "Implement the counter described in docs/spec.txt."
@@ -132,6 +136,94 @@ class AgenticOutputContractTests(unittest.TestCase):
             converted = json.loads(Path(transformed_path).read_text())
             self.assertIn('"rtl/counter.sv"', agent_payload(converted)["prompt"])
             self.assertEqual(path.read_bytes(), original)
+
+
+class AgentComprehensionAnswerTests(unittest.TestCase):
+    """The answer that the agent wrote must be scored like a model's answer."""
+
+    ANSWER = "The synthetic counter wraps to zero after its maximum value."
+
+    def score(self, category, *answers):
+        """Score one converted comprehension task and return the last result.
+
+        Each answer is one run of a fake agent in the same prefix. None means that
+        the agent writes nothing. Without answers the task runs in golden mode.
+        """
+        source = row({})
+        source["categories"] = [category, "easy"]
+        source["output"]["response"] = self.ANSWER
+        source["harness"] = {}
+        converted = DataTransformer().transform_datapoint_to_agentic(source)
+        judged = []
+
+        def judge(response, reference, prompt=""):
+            judged.append((response, reference))
+            return 1.0, "Synthetic verdict."
+
+        def agent(answer, issue_path, agent, data_id=None):
+            if answer is not None:
+                path = Path(issue_path) / "docs" / "subjective.txt"
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(answer)
+            return {"agent_status": "completed", "agent_returncode": 0}
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            redirect_stdout(io.StringIO()),
+            patch("src.dataset_processor.subprocess.run"),
+            patch.object(
+                AgenticProcessor,
+                "sbj_llm_model",
+                SimpleNamespace(subjective_score=judge),
+            ),
+        ):
+            dataset = Path(temporary) / "synthetic.jsonl"
+            dataset.write_text(json.dumps(converted) + "\n")
+            for answer in answers or [None]:
+                processor = AgenticProcessor(
+                    str(dataset),
+                    golden=not answers,
+                    prefix=str(Path(temporary) / "work"),
+                )
+                processor.agent = "synthetic-agent"
+                processor.agent_run = partial(agent, answer)
+                processor.process_json()
+                processor.all_prepare()
+                results = processor.all_run()
+            report = Report(results, prefix=temporary)
+        scored = report.categories[category]["easy"]["Passed Problems"]
+        return results[converted["id"]], scored, judged
+
+    def test_answer_is_scored_by_bleu(self):
+        result, scored, judged = self.score("cid006", self.ANSWER)
+        self.assertEqual([test["result"] for test in result["tests"]], [0, 0])
+        self.assertAlmostEqual(scored, 1.0)
+        self.assertEqual(judged, [])
+
+    def test_answer_is_scored_by_the_llm_judge(self):
+        result, scored, judged = self.score("cid010", self.ANSWER)
+        self.assertEqual([test["result"] for test in result["tests"]], [0])
+        self.assertAlmostEqual(scored, 1.0)
+        self.assertEqual(judged, [(self.ANSWER, self.ANSWER)])
+
+    def test_reference_passes_in_golden_mode(self):
+        result, scored, _ = self.score("cid010")
+        self.assertEqual([test["result"] for test in result["tests"]], [0])
+        self.assertAlmostEqual(scored, 1.0)
+
+    def test_missing_answer_still_fails(self):
+        result, scored, judged = self.score("cid010", None)
+        self.assertEqual(
+            [test["error_msg"] for test in result["tests"]],
+            ["No content for subjective scoring"],
+        )
+        self.assertEqual(scored, 0)
+        self.assertEqual(judged, [])
+
+    def test_answer_of_an_earlier_run_is_not_scored(self):
+        _, scored, judged = self.score("cid010", self.ANSWER, None)
+        self.assertEqual(scored, 0)
+        self.assertEqual(len(judged), 1)
 
 
 if __name__ == "__main__":
