@@ -339,6 +339,13 @@ hidden harness files remain excluded. Native and heavy agentic prompts do not
 gain hints from reference patch paths. The runner does not rename generated
 files to match the verifier.
 
+For a converted code comprehension task (cid006, cid008, cid009, cid010), the
+runner scores the answer that the agent writes to `/code/docs/subjective.txt`.
+The prompt does not name this file, so the agent image must know the path. `docs`
+must be a workspace root, which it is unless `CVDP_AGENT_WORKSPACE_ROOTS` leaves
+it out. As for other tasks, the runner does not collect a file that the agent
+left unchanged, also when the file is from an earlier run in the same prefix.
+
 ## Running Multiple Samples for Pass@k Evaluation
 
 To evaluate your agent's reliability across multiple runs, use the run_samples.py script:
